@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "themeId": "blue-sky",
+  "skinMode": "skin",
+  "skinColor": 3355443,
+  "windowAlpha": 255,
+  "autoHide": false,
+  "lastCategoryId": "tools",
+  "settings": {"autoHide": false, "singleClickRun": false, "showHotkeyEnabled": false},
+  "panel": {"left": 480, "top": 220, "width": 430, "height": 520},
+  "categories": [
+    {"id": "tools", "name": "常用工具", "sortOrder": 0},
+    {"id": "other", "name": "第二栏目", "sortOrder": 1}
+  ],
+  "items": [
+    {"id": "folder", "categoryId": "tools", "name": "办公文件夹", "kind": "folder", "target": "", "sortOrder": 0},
+    {"id": "nested", "categoryId": "tools", "parentFolderId": "folder", "name": "内部子文件夹", "kind": "folder", "target": "", "sortOrder": 0},
+    {"id": "child", "categoryId": "tools", "parentFolderId": "folder", "name": "文件夹内记事本", "kind": "file", "target": "C:\\Windows\\notepad.exe", "sortOrder": 1},
+    {"id": "grandchild", "categoryId": "tools", "parentFolderId": "nested", "name": "深层记事本", "kind": "file", "target": "C:\\Windows\\notepad.exe", "sortOrder": 0},
+    {"id": "a", "categoryId": "tools", "name": "根目录记事本A", "kind": "file", "target": "C:\\Windows\\notepad.exe", "sortOrder": 1},
+    {"id": "b", "categoryId": "tools", "name": "根目录记事本B", "kind": "file", "target": "C:\\Windows\\notepad.exe", "sortOrder": 2},
+    {"id": "disk", "categoryId": "tools", "name": "Windows磁盘目录", "kind": "folder", "target": "C:\\Windows", "sortOrder": 3}
+  ]
+}

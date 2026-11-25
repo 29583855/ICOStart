@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ProjectGuid>{725DD52A-73B0-4927-8582-DB8C4E95A893}</ProjectGuid>
+    <MainSource>ICOStart.dpr</MainSource>
+    <ProjectVersion>20.0</ProjectVersion>
+    <FrameworkType>VCL</FrameworkType>
+    <Icon_MainIcon>resources\ICOStart.ico</Icon_MainIcon>
+    <Manifest_File>ICOStart.manifest</Manifest_File>
+    <Base>True</Base>
+    <Config Condition="'$(Config)'==''">Debug</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <TargetedPlatforms>1</TargetedPlatforms>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Debug'">
+    <DCC_Define>DEBUG;$(DCC_Define)</DCC_Define>
+    <DCC_DebugInformation>1</DCC_DebugInformation>
+  </PropertyGroup>
+  <PropertyGroup>
+    <DCC_DcuOutput>build\obj\$(Platform)\$(Config)</DCC_DcuOutput>
+    <DCC_UnitSearchPath>src\App;src\Domain;src\Services;src\UI;src\Windowing;src\Infrastructure;src\Integration;src\Compatibility\VStart;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Config)'=='Release'">
+    <DCC_DebugInformation>0</DCC_DebugInformation>
+    <DCC_LocalDebugSymbols>False</DCC_LocalDebugSymbols>
+    <DCC_SymbolReferenceInfo>0</DCC_SymbolReferenceInfo>
+    <DCC_DebugDCUs>False</DCC_DebugDCUs>
+    <DCC_Optimize>True</DCC_Optimize>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win32'">
+    <DCC_ExeOutput>Win32\$(Config)</DCC_ExeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win64'">
+    <DCC_ExeOutput>Win64\$(Config)</DCC_ExeOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="ICOStart.dpr">
+      <MainSource>True</MainSource>
+    </DelphiCompile>
+    <DCCReference Include="src\App\App.UiButtons.pas" />
+    <DCCReference Include="src\App\App.GlassEdit.pas" />
+    <DCCReference Include="src\Services\Services.ItemTree.pas" />
+    <DCCReference Include="src\Windowing\Windowing.EdgeAutoHide.pas" />
+    <DCCReference Include="src\Services\Services.Categories.pas" />
+    <DCCReference Include="src\App\App.CategoryIcons.pas" />
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" Condition="Exists('$(BDS)\Bin\CodeGear.Delphi.Targets')" />
+</Project>

@@ -1,0 +1,41 @@
+﻿# Delphi build output
+Win32/
+Win64/
+__history/
+*.dcu
+*.identcache
+*.local
+*.stat
+
+# User profile and diagnostics
+data/
+logs/
+*.icostart-backup
+
+# Release packages, local evidence and reference software
+/build/
+/dist/
+/test-output/
+/lab/
+/fixtures/VStart/
+/ICOStart.exe
+*.exe
+*.dll
+*.map
+*.tds
+*.rsm
+*.drc
+*.log
+*.tmp
+*.bak
+*.vbk6
+
+# Credentials and per-machine configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.p12
+*.key
+

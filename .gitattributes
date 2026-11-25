@@ -1,0 +1,6 @@
+# Preserve the existing BOM, encoding and line endings byte for byte.
+* -text
+*.png binary
+*.jpg binary
+*.ico binary
+*.res binary
