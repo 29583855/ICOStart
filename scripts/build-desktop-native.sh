@@ -7,16 +7,18 @@ dist="$out/dist"
 mkdir -p "$dist" "$out/units" "$out/bin" "$out/check"
 cpu=$(fpc -iTP)
 target="$cpu-$(fpc -iTO | tr '[:upper:]' '[:lower:]')"
+link_options=()
 if [[ $(uname) == Darwin ]]; then
   [[ $cpu == aarch64 ]]
   laz="$RUNNER_TEMP/lazarus"
   widget=cocoa
+  link_options+=(-k-ld_classic)
 else
   [[ $cpu == x86_64 ]]
   laz=$(find /usr/lib/lazarus -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
   widget=gtk2
 fi
-fpc -O2 -Xs -dLCL -d"LCL$widget" -Fu"$laz/lcl/units/$target/$widget" \
+fpc -O2 -Xs ${link_options[@]+"${link_options[@]}"} -dLCL -d"LCL$widget" -Fu"$laz/lcl/units/$target/$widget" \
   -Fu"$laz/lcl/units/$target" -Fu"$laz/components/lazutils/lib/$target" \
   -Fu"$laz/packager/units/$target" -Fu"$laz/components/freetype/lib/$target" -Fu"$root/platforms/lcl" \
   -FU"$out/units" -FE"$out/bin" platforms/lcl/ICOStart.lpr
