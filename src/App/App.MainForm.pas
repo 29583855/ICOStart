@@ -46,6 +46,9 @@ type
     FSelectionRect: TRect;
     FPageDragStart: TPoint;
     FPageDragging: Boolean;
+    FPageTimer: TTimer;
+    FPageOffset, FPageStartOffset: Double;
+    FPageStartTick: UInt64;
     FItemDragItem: TLaunchItem;
     FItemDragStart: TPoint;
     FItemDragTargetIndex: Integer;
@@ -117,6 +120,11 @@ type
     function FolderPathCaption: string;
     function GridTop: Integer;
     procedure ResetItemDrag;
+    procedure StopPageSlide;
+    procedure SlideToPage(const Target: Integer);
+    procedure PageSlideTick(Sender: TObject);
+    procedure UpdateSwipe(const X: Integer);
+    procedure DrawPageStrip(const Surface: TCanvas);
     procedure GroupSelectionClick(Sender: TObject);
     procedure AddCategory;
     procedure ShowCategoryMenu(const Index: Integer; const ScreenPoint: TPoint);
@@ -1331,6 +1339,10 @@ begin
     FThemeMenu.Items.Add(MenuItem);
   end;
 
+  FPageTimer := TTimer.Create(Self);
+  FPageTimer.Enabled := False;
+  FPageTimer.Interval := 15;
+  FPageTimer.OnTimer := PageSlideTick;
   FHideTimer := TTimer.Create(Self);
   FHideTimer.Enabled := False;
   FHideTimer.Interval := 800;
@@ -1828,14 +1840,16 @@ begin
   end;
   Result := Rect(StartLeft + VisibleIndex * Scaled(TabWidth), Scaled(36),
     StartLeft + (VisibleIndex + 1) * Scaled(TabWidth) - Scaled(2), Scaled(64));
-end;function TMainForm.PageDotRect(const Index: Integer): TRect;
+end;
+
+// 2026-12-06：分页圆点使用固定大小的点击区，滑动时也能准确选择目标页。
+function TMainForm.PageDotRect(const Index: Integer): TRect;
 var
   CenterX, CenterY, SizeValue: Integer;
 begin
   CenterX := (ClientWidth - PageCount * Scaled(16)) div 2 + Index * Scaled(16) + Scaled(8);
   CenterY := ClientHeight - Scaled(56);
-  if Index = FCurrentPage then SizeValue := Scaled(12)
-  else SizeValue := Scaled(6);
+  SizeValue := Scaled(16);
   Result := Rect(CenterX - SizeValue div 2, CenterY - SizeValue div 2,
     CenterX + SizeValue div 2, CenterY + SizeValue div 2);
 end;
@@ -1893,6 +1907,100 @@ begin
       Result := '启动项目：' + FVisibleItems[Index].Name;
   end;
 end;
+// 2026-12-06：内容或布局变化时结束滑动，清除旧页面的位移。
+procedure TMainForm.StopPageSlide;
+begin
+  if Assigned(FPageTimer) then FPageTimer.Enabled := False;
+  FPageDragging := False;
+  FPageOffset := 0;
+end;
+
+// 2026-12-06：以正在显示的位置为起点，使松手、点选和连续按键都能平滑衔接。
+procedure TMainForm.SlideToPage(const Target: Integer);
+var
+  Position: Double;
+begin
+  Position := FCurrentPage + FPageOffset;
+  FPageDragging := False;
+  FCurrentPage := EnsureRange(Target, 0, PageCount - 1);
+  FPageOffset := Position - FCurrentPage;
+  FPageStartOffset := FPageOffset;
+  FPageStartTick := GetTickCount64;
+  FHoverPart := PartNone;
+  FPageTimer.Enabled := FPageOffset <> 0;
+  FLaunchSurface.Invalidate;
+end;
+
+// 2026-12-06：使用实际经过的时间计算减速曲线，绘制变慢时仍能准时停靠。
+procedure TMainForm.PageSlideTick(Sender: TObject);
+const
+  DurationMs = 220;
+var
+  Remaining: Double;
+begin
+  Remaining := 1.0 - (GetTickCount64 - FPageStartTick) / DurationMs;
+  if Remaining <= 0 then
+    StopPageSlide
+  else
+    FPageOffset := FPageStartOffset * Remaining * Remaining * Remaining;
+  FLaunchSurface.Invalidate;
+end;
+
+// 2026-12-06：将鼠标横向位移换算为页宽，首尾页向外拖动时仅轻微偏移。
+procedure TMainForm.UpdateSwipe(const X: Integer);
+begin
+  FPageOffset := EnsureRange((FPageDragStart.X - X) / Max(1, ClientWidth), -1.0, 1.0);
+  if ((FCurrentPage = 0) and (FPageOffset < 0)) or
+    ((FCurrentPage = PageCount - 1) and (FPageOffset > 0)) then
+    FPageOffset := FPageOffset * 0.15;
+  FLaunchSurface.Invalidate;
+end;
+
+// 2026-12-06：只绘制进入视口的图标页，活动圆点按同一滑动进度移动。
+procedure TMainForm.DrawPageStrip(const Surface: TCanvas);
+var
+  Position: Double;
+  Page, Slot, Index, Capacity, LastPage, OffsetX, Radius, I: Integer;
+  Bounds: TRect;
+  Center: TPoint;
+begin
+  Position := FCurrentPage + FPageOffset;
+  Capacity := ItemsPerPage;
+  LastPage := PageCount - 1;
+  for Page := Max(0, Floor(Position)) to Min(LastPage, Ceil(Position)) do
+  begin
+    OffsetX := Round((Page - Position) * ClientWidth);
+    for Slot := 0 to Capacity - 1 do
+    begin
+      Index := Page * Capacity + Slot;
+      if Index >= FVisibleItems.Count then Break;
+      Bounds := LaunchItemRect(Slot);
+      OffsetRect(Bounds, OffsetX, 0);
+      if (Bounds.Right <= 0) or (Bounds.Left >= ClientWidth) then Continue;
+      DrawLaunchTile(Surface, Bounds, FVisibleItems[Index], IsSelected(FVisibleItems[Index]),
+        (FHoverPart = PartItemBase + Index) or (FItemDragging and (FItemDragTargetIndex = Index)));
+    end;
+  end;
+  if LastPage = 0 then Exit;
+  Surface.Brush.Style := bsSolid;
+  Surface.Brush.Color := FTheme.TileBorder;
+  Surface.Pen.Color := FTheme.Glass;
+  Surface.Pen.Width := 1;
+  Radius := Scaled(3);
+  for I := 0 to LastPage do
+  begin
+    Center := PageDotRect(I).CenterPoint;
+    Surface.Ellipse(Center.X - Radius, Center.Y - Radius, Center.X + Radius, Center.Y + Radius);
+  end;
+  Center := PageDotRect(0).CenterPoint;
+  Inc(Center.X, Round(EnsureRange(Position, 0.0, Double(LastPage)) * Scaled(16)));
+  Radius := Scaled(6);
+  Surface.Brush.Color := FTheme.Foreground;
+  Surface.Pen.Color := FTheme.TileBorder;
+  Surface.Pen.Width := 2;
+  Surface.Ellipse(Center.X - Radius, Center.Y - Radius, Center.X + Radius, Center.Y + Radius);
+end;
+
 function TMainForm.PageCount: Integer;
 begin
   Result := Max(1, (FVisibleItems.Count + ItemsPerPage - 1) div ItemsPerPage);
@@ -1922,8 +2030,11 @@ begin
     if PtInRect(FolderNavigationRect(False), PointValue) then Exit(PartFolderBack);
     if PtInRect(FolderNavigationRect(True), PointValue) then Exit(PartFolderClose);
   end;
-  for I := 0 to PageCount - 1 do
-    if PtInRect(PageDotRect(I), PointValue) then Exit(PartDotBase + I);
+  if PageCount > 1 then
+    for I := 0 to PageCount - 1 do
+      if PtInRect(PageDotRect(I), PointValue) then Exit(PartDotBase + I);
+  if (FPageOffset <> 0) and (PointValue.Y >= GridTop - Scaled(4)) and
+    (PointValue.Y < ClientHeight - Scaled(64)) then Exit(PartNone);
   for Slot := 0 to ItemsPerPage - 1 do
   begin
     ItemIndex := PageItemIndex(Slot);
@@ -1959,7 +2070,7 @@ end;
 // 2026-11-14：主面板复用抗锯齿图标及随皮肤变化的悬停底色，布局与命令命中区保持一致。
 procedure TMainForm.LaunchSurfacePaint(Sender: TObject);
 var
-  I, Slot, ItemIndex: Integer;
+  I: Integer;
   Surface: TCanvas;
   Category: TCategory;
   RectValue, HeaderRect, NavigationRect, BottomRect, SearchRect: TRect;
@@ -2038,33 +2149,7 @@ begin
     DrawText(Surface.Handle, PChar(FolderPathCaption), -1, RectValue,
       DT_LEFT or DT_VCENTER or DT_SINGLELINE or DT_PATH_ELLIPSIS or DT_NOPREFIX);
   end;
-  for Slot := 0 to ItemsPerPage - 1 do
-  begin
-    ItemIndex := PageItemIndex(Slot);
-    if ItemIndex >= FVisibleItems.Count then Break;
-    DrawLaunchTile(Surface, LaunchItemRect(Slot), FVisibleItems[ItemIndex],
-      IsSelected(FVisibleItems[ItemIndex]), (FHoverPart = PartItemBase + ItemIndex) or
-      (FItemDragging and (FItemDragTargetIndex = ItemIndex)));
-  end;
-  if PageCount > 1 then
-    for I := 0 to PageCount - 1 do
-    begin
-      RectValue := PageDotRect(I);
-      Surface.Brush.Style := bsSolid;
-      if I = FCurrentPage then
-      begin
-        Surface.Brush.Color := FTheme.Foreground;
-        Surface.Pen.Color := FTheme.TileBorder;
-        Surface.Pen.Width := 2;
-      end
-      else
-      begin
-        Surface.Brush.Color := FTheme.TileBorder;
-        Surface.Pen.Color := FTheme.Glass;
-        Surface.Pen.Width := 1;
-      end;
-      Surface.Ellipse(RectValue);
-    end;
+  DrawPageStrip(Surface);
   Surface.Pen.Width := 1;
 
   SearchRect := SearchBoxRect;
@@ -2166,8 +2251,7 @@ begin
   end
   else if (Part >= PartDotBase) and (Part < PartItemBase) then
   begin
-    FCurrentPage := Part - PartDotBase;
-    FLaunchSurface.Invalidate;
+    SlideToPage(Part - PartDotBase);
   end
   else if (Part >= PartItemBase) and (Part < PartCommandBase) then
   begin
@@ -2191,6 +2275,7 @@ begin
   end
   else if Part = PartNone then
   begin
+    if FPageTimer.Enabled then Exit;
     DismissTransientPanels;
     ClearSelection;
     FIsSelecting := True;
@@ -2230,20 +2315,26 @@ begin
   // 2026-11-14：窗口外释放或丢失捕获后终止拖动，不让无按键移动继续改顺序。
   if not (ssLeft in Shift) and (Assigned(FItemDragItem) or FIsSelecting or FPageDragging) then
     ResetItemDrag;
+  if FIsSelecting and (PageCount > 1) and
+    (FPageDragStart.Y >= GridTop - Scaled(4)) and
+    (FPageDragStart.Y < ClientHeight - Scaled(35)) and
+    (Abs(X - FPageDragStart.X) >= Scaled(8)) and
+    (Abs(X - FPageDragStart.X) > 2 * Abs(Y - FPageDragStart.Y)) then
+  begin
+    FIsSelecting := False;
+    FPageDragging := True;
+    FSelectedItems.Clear;
+    FSelectedItem := nil;
+    FHoverPart := PartNone;
+    Application.HideHint;
+  end;
+  if FPageDragging then
+  begin
+    UpdateSwipe(X);
+    Exit;
+  end;
   if FIsSelecting then
   begin
-    if (Abs(X - FPageDragStart.X) >= Scaled(42)) and
-       (Abs(X - FPageDragStart.X) > Abs(Y - FPageDragStart.Y)) then
-    begin
-      FIsSelecting := False;
-      FPageDragging := True;
-      if (X < FPageDragStart.X) and (FCurrentPage < PageCount - 1) then
-        Inc(FCurrentPage)
-      else if (X > FPageDragStart.X) and (FCurrentPage > 0) then
-        Dec(FCurrentPage);
-      FLaunchSurface.Invalidate;
-      Exit;
-    end;
     FSelectionRect := Rect(Min(FSelectionStart.X, X), Min(FSelectionStart.Y, Y),
       Max(FSelectionStart.X, X), Max(FSelectionStart.Y, Y));
     FSelectedItems.Clear;
@@ -2260,7 +2351,6 @@ begin
     FLaunchSurface.Invalidate;
     Exit;
   end;
-  if FPageDragging then Exit;
   if Assigned(FItemDragItem) then
   begin
     if not FItemDragging and ((Abs(X - FItemDragStart.X) >= Scaled(8)) or
@@ -2351,7 +2441,11 @@ begin
   end;
   if (Button = mbLeft) and FPageDragging then
   begin
-    FPageDragging := False;
+    UpdateSwipe(X);
+    var Target := FCurrentPage;
+    if Abs(X - FPageDragStart.X) >= Min(Scaled(64), Max(1, ClientWidth div 4)) then
+      Inc(Target, Sign(FPageOffset));
+    SlideToPage(Target);
     Exit;
   end;
   if (Button = mbLeft) and FIsSelecting then
@@ -2783,7 +2877,7 @@ end;
 
 procedure TMainForm.LaunchSurfaceDblClick(Sender: TObject);
 begin
-  if not FProfile.SingleClickRun then
+  if not FProfile.SingleClickRun and not FPageDragging and (FPageOffset = 0) then
     LaunchItem(FSelectedItem);
 end;
 
@@ -3063,6 +3157,7 @@ begin
   ApplyRoundedWindowRegion;
   if Assigned(FSearch) then
   begin
+    StopPageSlide;
     SearchRect := SearchBoxRect;
     FSearch.Font.Size := Max(7, Scaled(8));
     FSearch.SetBounds(SearchRect.Left + Scaled(25), SearchRect.Top + Scaled(5),
@@ -3138,6 +3233,7 @@ begin
   if (FCurrentFolderId <> '') and (not Assigned(Folder) or
     not Folder.IsPanelFolder or (Folder.CategoryId <> FCurrentCategoryId)) then
     FCurrentFolderId := '';
+  StopPageSlide;
   FVisibleItems.Clear;
   Needle := Trim(FSearch.Text).ToLower;
   for Item in FProfile.Items do
@@ -4057,7 +4153,7 @@ begin
   FItemDragDropPart := PartNone;
   FItemDragIntoFolder := False;
   FIsSelecting := False;
-  FPageDragging := False;
+  StopPageSlide;
 end;
 
 procedure TMainForm.ClearSelection;
@@ -4126,6 +4222,7 @@ procedure TMainForm.SelectVisibleItem(const Index: Integer);
 begin
   if (Index < 0) or (Index >= FVisibleItems.Count) then Exit;
   SetSingleSelection(FVisibleItems[Index]);
+  StopPageSlide;
   FCurrentPage := Index div ItemsPerPage;
   FLaunchSurface.Invalidate;
 end;
@@ -4681,7 +4778,7 @@ begin
   Dialog := TOpenDialog.Create(Self);
   try
     Dialog.DefaultExt := 'icostart-backup';
-    Dialog.Filter := 'ICOStart 备份|*.icostart-backup';
+    Dialog.Filter := '支持的备份|*.icostart-backup;*.vbk6|VStart6 备份|*.vbk6|ICOStart 备份|*.icostart-backup';
     if not Dialog.Execute then Exit;
     if MessageDlg('恢复会替换当前配置，是否继续？', mtConfirmation, [mbYes, mbNo], 0) <> mrYes then Exit;
     FBackupService.ImportFromFile(Dialog.FileName, FProfile);
@@ -5126,14 +5223,12 @@ begin
   end;
   if (Message.CharCode = VK_LEFT) and (FCurrentPage > 0) then
   begin
-    Dec(FCurrentPage);
-    FLaunchSurface.Invalidate;
+    SlideToPage(FCurrentPage - 1);
     Exit;
   end;
   if (Message.CharCode = VK_RIGHT) and (FCurrentPage < PageCount - 1) then
   begin
-    Inc(FCurrentPage);
-    FLaunchSurface.Invalidate;
+    SlideToPage(FCurrentPage + 1);
     Exit;
   end;
   inherited;
@@ -5143,6 +5238,7 @@ end;
 // 2026-11-14：任何隐藏入口均结束动画并恢复展开坐标；托盘唤回不遗留半屏状态。
 procedure TMainForm.DoHide;
 begin
+  StopPageSlide;
   StopEdgeAnimation;
   inherited;
 end;

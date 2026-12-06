@@ -23,7 +23,7 @@ implementation
 
 uses
   Winapi.Windows, System.Classes, System.Hash, System.DateUtils,
-  System.Generics.Collections, System.RegularExpressions;
+  System.Generics.Collections, System.RegularExpressions, Services.VStart6;
 
 const
   MaxArchiveBytes = 128 * 1024 * 1024;
@@ -46,7 +46,7 @@ end;
 function IsAssetName(const Name: string): Boolean;
 begin
   Result := TRegEx.IsMatch(Name,
-    '^assets/[0-9a-f]{64}\.(png|jpg|jpeg|bmp|ico|exe|dll|icl)$');
+    '^assets/[0-9a-f]{64}\.(png|jpg|jpeg|bmp|ico|exe|dll|icl|lnk)$');
 end;
 
 // 2026-11-14：JSON 根对象拥有独立生命周期，损坏数据提供明确异常。
@@ -76,7 +76,11 @@ procedure ResolveAssetReferences(const Profile: TProfile; const Names: TDictiona
   end;
 begin
   Resolve(Profile.CustomBackgroundPath);
-  for var Item in Profile.Items do Resolve(Item.IconPath);
+  for var Item in Profile.Items do
+  begin
+    Resolve(Item.IconPath);
+    Resolve(Item.Target);
+  end;
   for var Category in Profile.Categories do Resolve(Category.IconName);
 end;
 
@@ -209,7 +213,7 @@ var
       raise EBackupValidation.Create('资源文件不存在：' + Path);
     end;
     Extension := LowerCase(ExtractFileExt(Path));
-    if not TRegEx.IsMatch(Extension, '^\.(png|jpg|jpeg|bmp|ico|exe|dll|icl)$') then
+    if not TRegEx.IsMatch(Extension, '^\.(png|jpg|jpeg|bmp|ico|exe|dll|icl|lnk)$') then
       raise EBackupValidation.Create('不支持的资源类型：' + Path);
     if TFile.GetSize(Path) > MaxAssetBytes then
       raise EBackupValidation.Create('资源超过 32MB 限制：' + Path);
@@ -244,7 +248,14 @@ begin
     Zip.Open(TempPath, zmWrite);
     Total := 0;
     AddResource(Draft.CustomBackgroundPath);
-    for var Item in Draft.Items do AddResource(Item.IconPath);
+    for var Item in Draft.Items do
+    begin
+      AddResource(Item.IconPath);
+      // 2026-12-06：将导入到本机资源目录的快捷方式随配置一起迁移。
+      if SameText(ExtractFileExt(Item.Target), '.lnk') and
+        Item.Target.StartsWith(IncludeTrailingPathDelimiter(TPath.Combine(FStore.Root, 'assets')), True) then
+        AddResource(Item.Target);
+    end;
     for var Category in Draft.Categories do AddResource(Category.IconName);
     Json := Draft.ToJson;
     try
@@ -281,7 +292,7 @@ var
   AssetRoot, Name, Path: string;
   Committed: Boolean;
 begin
-  ValidateArchive(Source);
+  if not SameText(ExtractFileExt(Source), '.vbk6') then ValidateArchive(Source);
   AssetRoot := TPath.Combine(TPath.Combine(FStore.Root, 'assets'), TGUID.NewGuid.ToString);
   Zip := TZipFile.Create;
   Draft := TProfile.Create;
@@ -290,20 +301,25 @@ begin
   OldJson := Profile.ToJson;
   Committed := False;
   try
-    Zip.Open(Source, zmRead);
-    Zip.Read('profile.json', Bytes);
-    Json := ParseObject(Bytes);
-    Draft.FromJson(Json);
-    for Name in Zip.FileNames do
-      if IsAssetName(Name) then
-      begin
-        TDirectory.CreateDirectory(AssetRoot);
-        Path := TPath.Combine(AssetRoot, Copy(Name, 8, MaxInt));
-        Zip.Read(Name, Bytes);
-        TFile.WriteAllBytes(Path, Bytes);
-        Names.Add(Name, Path);
-      end;
-    ResolveAssetReferences(Draft, Names);
+    if SameText(ExtractFileExt(Source), '.vbk6') then
+      ReadVStart6(Source, AssetRoot, Draft)
+    else
+    begin
+      Zip.Open(Source, zmRead);
+      Zip.Read('profile.json', Bytes);
+      Json := ParseObject(Bytes);
+      Draft.FromJson(Json);
+      for Name in Zip.FileNames do
+        if IsAssetName(Name) then
+        begin
+          TDirectory.CreateDirectory(AssetRoot);
+          Path := TPath.Combine(AssetRoot, Copy(Name, 8, MaxInt));
+          Zip.Read(Name, Bytes);
+          TFile.WriteAllBytes(Path, Bytes);
+          Names.Add(Name, Path);
+        end;
+      ResolveAssetReferences(Draft, Names);
+    end;
     Draft.Validate;
     DraftJson := Draft.ToJson;
     try
