@@ -48,7 +48,7 @@ if [[ $widget == cocoa ]]; then
   lipo "$exe" -verify_arch arm64
   lipo "$(dirname "$exe")/icostart-backup" -verify_arch arm64
   otool -L "$exe" | tee "$out/dependencies.log"
-  if grep -E '/opt/homebrew|/usr/local/|/Users/runner' "$out/dependencies.log"; then exit 1; fi
+  if tail -n +2 "$out/dependencies.log" | grep -E '/opt/homebrew|/usr/local/|/Users/runner'; then exit 1; fi
   profile="$HOME/Library/Application Support/ICOStart/profiles/default/profile.json"
 else
   pkg="$out/pkg"
