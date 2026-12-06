@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ICOStart
+Comment=Desktop launcher
+Comment[zh_CN]=桌面启动器
+Exec=/usr/lib/icostart/ICOStart
+Icon=icostart
+Terminal=false
+Categories=Utility;

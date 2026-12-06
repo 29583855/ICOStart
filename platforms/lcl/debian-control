@@ -1,0 +1,8 @@
+Package: icostart
+Version: 0.1.0~preview.20261206
+Architecture: amd64
+Maintainer: ICOStart project
+Depends: libgtk2.0-0t64, libx11-6, libglib2.0-0t64, libc6, xdg-utils
+Section: utils
+Priority: optional
+Description: ICOStart desktop launcher for Ubuntu 24.04
