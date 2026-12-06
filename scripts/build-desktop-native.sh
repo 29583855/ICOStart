@@ -45,7 +45,8 @@ if [[ $widget == cocoa ]]; then
   app="$out/check/ICOStart.app"
   codesign --verify --deep --strict "$app"
   exe="$app/Contents/MacOS/ICOStart"
-  lipo -verify_arch arm64 "$exe"
+  lipo "$exe" -verify_arch arm64
+  lipo "$(dirname "$exe")/icostart-backup" -verify_arch arm64
   otool -L "$exe" | tee "$out/dependencies.log"
   if grep -E '/opt/homebrew|/usr/local/|/Users/runner' "$out/dependencies.log"; then exit 1; fi
   profile="$HOME/Library/Application Support/ICOStart/profiles/default/profile.json"
