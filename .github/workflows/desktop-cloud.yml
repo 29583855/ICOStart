@@ -1,0 +1,57 @@
+name: ICOStart desktop build verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/desktop-cloud]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Delphi FMX (${{ matrix.target }})
+    runs-on: windows-2022
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [Linux64, OSXARM64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the desktop project
+        shell: pwsh
+        run: ./scripts/Build-DesktopProbe.ps1 -Platform ${{ matrix.target }}
+
+  edge-smoke:
+    name: Edge geometry and animation (${{ matrix.host }})
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Free Pascal on Ubuntu runner
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends fp-compiler
+      - name: Install Free Pascal on Mac runner
+        if: runner.os == 'macOS'
+        run: command -v fpc || brew install fpc
+      - name: Compile and execute the existing edge test
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -sm
+          fpc -iV
+          mkdir -p "$RUNNER_TEMP/edge/units"
+          # 2026-12-06：在临时副本中映射 RTL 单元名，保留项目原编码、实现及测试断言。
+          LC_ALL=C sed -e 's/System\.Types/Types/g' -e 's/System\.Math/Math/g' \
+            src/Windowing/Windowing.EdgeAutoHide.pas > "$RUNNER_TEMP/edge/windowing.edgeautohide.pas"
+          LC_ALL=C sed -e 's/System\.Types/Types/g' -e 's/System\.SysUtils/SysUtils/g' \
+            tests/EdgeAutoHideSmoke.dpr > "$RUNNER_TEMP/edge/EdgeAutoHideSmoke.dpr"
+          cd "$RUNNER_TEMP/edge"
+          fpc -Mdelphi -Fuunits -FUunits -FE. EdgeAutoHideSmoke.dpr
+          file ./EdgeAutoHideSmoke
+          ./EdgeAutoHideSmoke

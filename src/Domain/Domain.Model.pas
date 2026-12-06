@@ -3,7 +3,7 @@ unit Domain.Model;
 interface
 
 uses
-  System.SysUtils, System.Math, System.Generics.Collections, System.JSON, Vcl.Graphics;
+  System.SysUtils, System.Math, System.Generics.Collections, System.JSON, Domain.ProfileTypes;
 
 type
   TLaunchKind = (lkFile, lkFolder, lkUrl, lkSystem, lkText);
@@ -15,12 +15,12 @@ type
     Name: string;
     Target: string;
     Arguments: string;
-    WorkingDirectory: string;
-    IconPath: string;
+    WorkingDirectory: TProfilePath;
+    IconPath: TProfilePath;
     RunMode: string;
     HotkeyEnabled: Boolean;
-    HotkeyModifiers: Cardinal;
-    HotkeyKey: Cardinal;
+    HotkeyModifiers: TProfileModifiers;
+    HotkeyKey: TProfileKeyCode;
     PromptOnHotkey: Boolean;
     Notes: string;
     PathMode: string;
@@ -62,15 +62,15 @@ type
     Items: TObjectList<TLaunchItem>;
     ThemeId: string;
     SkinMode: string;
-    SkinColor: TColor;
+    SkinColor: TProfileColor;
     WindowAlpha: Byte;
-    CustomBackgroundPath: string;
+    CustomBackgroundPath: TProfilePath;
     BackgroundMode: string;
-    OverlayColor: TColor;
+    OverlayColor: TProfileColor;
     OverlayAlpha: Byte;
     ShowHotkeyEnabled: Boolean;
-    ShowHotkeyModifiers: Cardinal;
-    ShowHotkeyKey: Cardinal;
+    ShowHotkeyModifiers: TProfileModifiers;
+    ShowHotkeyKey: TProfileKeyCode;
     AutoHide: Boolean;
     AlwaysOnTop: Boolean;
     RunHide: Boolean;
@@ -97,7 +97,7 @@ function StringToLaunchKind(const Value: string): TLaunchKind;
 implementation
 
 uses
-  System.DateUtils;
+  System.DateUtils, System.IOUtils;
 
 function JsonString(const ObjectValue: TJSONObject; const Name, Default: string): string;
 var
@@ -120,16 +120,18 @@ begin
   Result := SameText(JsonString(ObjectValue, Name, BoolToStr(Default, True)), 'true');
 end;
 
+// 2026-12-06：将带时区的备份时间统一读为 UTC，避免在不同系统往返时漂移。
 function JsonDateTime(const ObjectValue: TJSONObject; const Name: string;
   const Default: TDateTime): TDateTime;
 begin
-  if not TryISO8601ToDate(JsonString(ObjectValue, Name, ''), Result, False) then
+  if not TryISO8601ToDate(JsonString(ObjectValue, Name, ''), Result, True) then
     Result := Default;
 end;
 
+// 2026-12-06：内存字段已经保存 UTC，序列化时直接输出 Z 后缀。
 function DateTimeToIsoUtc(const Value: TDateTime): string;
 begin
-  Result := DateToISO8601(TTimeZone.Local.ToUniversalTime(Value), False);
+  Result := DateToISO8601(Value, True);
 end;
 
 function CloneJsonObject(const Value: TJSONObject): TJSONObject;
@@ -309,7 +311,7 @@ begin
   SkinColor := $003C3028;
   WindowAlpha := 225;
   BackgroundMode := 'fill';
-  OverlayColor := clBlack;
+  OverlayColor := ProfileBlack;
   OverlayAlpha := 0;
   ShowHotkeyEnabled := True;
   ShowHotkeyModifiers := 3;
@@ -327,6 +329,7 @@ begin
   inherited;
 end;
 
+// 2026-12-06：首次启动时为当前桌面创建可打开的系统入口。
 procedure TProfile.EnsureDefaults;
 var
   Category: TCategory;
@@ -342,10 +345,16 @@ begin
 
     Item := TLaunchItem.Create;
     Item.CategoryId := Category.Id;
+    {$IFDEF MSWINDOWS}
     Item.Name := '此电脑';
     Item.Target := 'explorer.exe';
     Item.Arguments := 'shell:MyComputerFolder';
     Item.Kind := lkFile;
+    {$ELSE}
+    Item.Name := '个人文件夹';
+    Item.Target := TPath.GetHomePath;
+    Item.Kind := lkFolder;
+    {$ENDIF}
     Items.Add(Item);
   end;
   if LastCategoryId = '' then
@@ -481,7 +490,7 @@ begin
   SkinColor := JsonInteger(Value, 'skinColor', $003C3028);
   WindowAlpha := EnsureRange(JsonInteger(Value, 'windowAlpha', 225), 50, 255);
   BackgroundMode := JsonString(Value, 'backgroundMode', 'fill');
-  OverlayColor := JsonInteger(Value, 'overlayColor', clBlack);
+  OverlayColor := JsonInteger(Value, 'overlayColor', ProfileBlack);
   OverlayAlpha := EnsureRange(JsonInteger(Value, 'overlayAlpha', 0), 0, 255);
   ShowHotkeyEnabled := JsonBoolean(Value, 'showHotkeyEnabled', True);
   ShowHotkeyModifiers := JsonInteger(Value, 'showHotkeyModifiers', 3);
