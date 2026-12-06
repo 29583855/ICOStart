@@ -74,7 +74,7 @@ if [[ $widget == gtk2 ]]; then
   ICOSTART_GUI_TEST=1 timeout 30 xvfb-run -a "$exe" | tee "$out/window.log"
 else
   open -n "$app"
-  /usr/bin/osascript -e 'repeat 30 times' -e 'tell application "System Events" to set visibleApp to exists (first application process whose bundle identifier is "io.github.icostart.launcher" and visible is true)' -e 'if visibleApp then return' -e 'delay 1' -e 'end repeat' -e 'error "ICOStart did not appear"'
+  swift -e 'import Cocoa; for _ in 0..<30 { if NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.icostart.launcher").contains(where: { $0.isFinishedLaunching && !$0.isHidden }) { exit(0) }; Thread.sleep(forTimeInterval: 1) }; exit(1)'
   pkill -x ICOStart
   ICOSTART_GUI_TEST=1 "$exe" | tee "$out/window.log"
 fi

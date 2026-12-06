@@ -1,14 +1,24 @@
 program ICOStart;
 
 {$mode objfpc}{$H+}{$codepage utf8}
+{$ifdef darwin}{$linkframework UserNotifications}{$endif}
 
 uses
-  Interfaces, Forms, Launcher;
+  Interfaces, Forms, SysUtils, Launcher;
 
 begin
   RequireDerivedFormResource := False;
   Application.Initialize;
   Application.Title := 'ICOStart';
-  Application.CreateForm(TLauncher, MainWindow);
+  try
+    Application.CreateForm(TLauncher, MainWindow);
+  except
+    on E: Exception do
+    begin
+      WriteLn(StdErr, E.ClassName, ': ', E.Message);
+      if GetEnvironmentVariable('ICOSTART_GUI_TEST') = '1' then Halt(1);
+      raise;
+    end;
+  end;
   Application.Run;
 end.

@@ -12,6 +12,7 @@ type
   TLauncher = class(TForm)
   private
     Tabs: TTabControl;
+    Categories: TStringList;
     Entries: TListBox;
     Search: TEdit;
     Up: TButton;
@@ -158,13 +159,16 @@ begin
   StorePath := IncludeTrailingPathDelimiter(Base) + 'ICOStart/profiles/default/profile.json';
   if FileExists(StorePath) then Profile := ReadProfile(StorePath)
   else Profile := GetJSON('{"schemaVersion":1,"categories":[{"id":"default","name":"常用"}],"items":[]}') as TJSONObject;
+  Categories := TStringList.Create;
   Rebuild;
   Tabs.OnChange := @ChangeCategory;
   if GetEnvironmentVariable('ICOSTART_GUI_TEST') = '1' then
   begin
     Timer := TTimer.Create(Self);
+    Timer.Enabled := False;
     Timer.Interval := 500;
     Timer.OnTimer := @Smoke;
+    Timer.Enabled := True;
   end;
 end;
 
@@ -173,6 +177,7 @@ destructor TLauncher.Destroy;
 begin
   if Assigned(Tabs) then Tabs.OnChange := nil;
   if Assigned(Search) then Search.OnChange := nil;
+  Categories.Free;
   FreeAndNil(Profile);
   inherited Destroy;
 end;
@@ -181,23 +186,26 @@ end;
 procedure TLauncher.Rebuild;
 var
   Rows: TJSONArray;
-  Sorted: TStringList;
   I, Selected: Integer;
 begin
   Rows := Profile.Arrays['categories'];
-  Sorted := TStringList.Create;
+  Categories.Clear;
+  Tabs.OnChange := nil;
+  Tabs.Tabs.BeginUpdate;
   try
-    for I := 0 to Rows.Count - 1 do InsertSorted(Sorted, Rows.Objects[I]);
-    Tabs.OnChange := nil;
-    Tabs.Tabs.Assign(Sorted);
+    for I := 0 to Rows.Count - 1 do InsertSorted(Categories, Rows.Objects[I]);
+    Tabs.Tabs.Clear;
     Selected := 0;
-    for I := 0 to Sorted.Count - 1 do
-      if TJSONObject(Sorted.Objects[I]).Get('id', '') = Profile.Get('lastCategoryId', '') then Selected := I;
-    if Sorted.Count > 0 then Tabs.TabIndex := Selected;
-    Tabs.OnChange := @ChangeCategory;
+    for I := 0 to Categories.Count - 1 do
+    begin
+      Tabs.Tabs.Add(Categories[I]);
+      if TJSONObject(Categories.Objects[I]).Get('id', '') = Profile.Get('lastCategoryId', '') then Selected := I;
+    end;
   finally
-    Sorted.Free;
+    Tabs.Tabs.EndUpdate;
   end;
+  if Categories.Count > 0 then Tabs.TabIndex := Selected;
+  Tabs.OnChange := @ChangeCategory;
   ChangeCategory(nil);
 end;
 
@@ -220,7 +228,7 @@ begin
   Entries.Clear;
   Up.Enabled := Folder <> '';
   if Tabs.TabIndex < 0 then Exit;
-  Category := TJSONObject(Tabs.Tabs.Objects[Tabs.TabIndex]).Get('id', '');
+  Category := TJSONObject(Categories.Objects[Tabs.TabIndex]).Get('id', '');
   Query := UTF8LowerCase(Trim(Search.Text));
   Rows := Profile.Arrays['items'];
   for I := 0 to Rows.Count - 1 do
@@ -329,7 +337,7 @@ var
   Category: string;
 begin
   if Tabs.TabIndex < 0 then Exit;
-  Category := TJSONObject(Tabs.Tabs.Objects[Tabs.TabIndex]).Get('id', '');
+  Category := TJSONObject(Categories.Objects[Tabs.TabIndex]).Get('id', '');
   Dialog := TOpenDialog.Create(Self);
   try
     if not Dialog.Execute then Exit;
