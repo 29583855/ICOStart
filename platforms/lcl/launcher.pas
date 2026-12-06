@@ -311,8 +311,9 @@ begin
     end;
     if not RenameFile(Temp, StorePath) then raise Exception.Create('无法保存配置');
     Entries.Clear;
+    Draft := Draft.Clone as TJSONObject;
     Profile.Free;
-    Profile := Draft.Clone as TJSONObject;
+    Profile := Draft;
     Rebuild;
   finally
     if FileExists(Temp) then DeleteFile(Temp);
@@ -432,7 +433,7 @@ begin
     Dialog.DefaultExt := 'icostart-backup';
     Dialog.Options := Dialog.Options + [ofOverwritePrompt];
     if not Dialog.Execute then Exit;
-    if not FileExists(StorePath) then SaveDraft(Profile.Clone as TJSONObject);
+    if not FileExists(StorePath) then SaveDraft(Profile);
     BackupCommand(['export', StorePath, Dialog.FileName, ExtractFileDir(StorePath) + '/assets']);
   finally
     Dialog.Free;

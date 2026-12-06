@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends fp-compiler lcl-gtk2 lcl-units xvfb xauth xdotool desktop-file-utils
+            sudo apt-get install -y --no-install-recommends fp-compiler fp-units-misc lcl-gtk2 lcl-units xvfb xauth xdotool desktop-file-utils
           else
             command -v fpc || brew install fpc
             git clone --quiet --depth 1 --branch lazarus_4_4 https://gitlab.com/freepascal.org/lazarus/lazarus.git "$RUNNER_TEMP/lazarus"
@@ -34,6 +34,7 @@ jobs:
             test "$(git rev-parse HEAD)" = 98f9c7a7a102139e43b39050ebbb5c48d805f59f
             make registration
             make -C components/lazutils
+            make -C components/freetype
             make lcl LCL_PLATFORM=cocoa
           fi
       - name: Compile, package and open desktop window

@@ -18,7 +18,7 @@ else
 fi
 fpc -O2 -Xs -dLCL -d"LCL$widget" -Fu"$laz/lcl/units/$target/$widget" \
   -Fu"$laz/lcl/units/$target" -Fu"$laz/components/lazutils/lib/$target" \
-  -Fu"$laz/packager/units/$target" -Fu"$root/platforms/lcl" \
+  -Fu"$laz/packager/units/$target" -Fu"$laz/components/freetype/lib/$target" -Fu"$root/platforms/lcl" \
   -FU"$out/units" -FE"$out/bin" platforms/lcl/ICOStart.lpr
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$out/bin/icostart-backup" platforms/lcl/backup.go
 
@@ -70,7 +70,7 @@ cp fixtures/portable-profile.json "$profile"
 helper="$(dirname "$exe")/icostart-backup"
 python3 scripts/check-desktop-backup.py "$helper" "$out/check" "$root"
 if [[ $widget == gtk2 ]]; then
-  xvfb-run -a bash -euc '"$1" & pid=$!; timeout 25 xdotool search --onlyvisible --pid "$pid" --name "^ICOStart$"; kill "$pid"; wait "$pid" || true' _ "$exe"
+  xvfb-run -a bash -euc '"$1" & pid=$!; timeout 25 xdotool search --sync --onlyvisible --name "^ICOStart$"; kill "$pid"; wait "$pid" || true' _ "$exe"
   ICOSTART_GUI_TEST=1 timeout 30 xvfb-run -a "$exe" | tee "$out/window.log"
 else
   open -n "$app"
