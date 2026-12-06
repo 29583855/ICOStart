@@ -9,10 +9,15 @@ cpu=$(fpc -iTP)
 target="$cpu-$(fpc -iTO | tr '[:upper:]' '[:lower:]')"
 link_options=()
 if [[ $(uname) == Darwin ]]; then
-  [[ $cpu == aarch64 ]]
+  case "$cpu" in
+    aarch64) mac_arch=arm64 ;;
+    x86_64) mac_arch=x86_64 ;;
+    *) echo "Unsupported macOS CPU: $cpu" >&2; exit 1 ;;
+  esac
+  export MACOSX_DEPLOYMENT_TARGET=12.0
   laz="$RUNNER_TEMP/lazarus"
   widget=cocoa
-  link_options+=(-k-ld_classic)
+  link_options+=(-WM12.0 -k-ld_classic)
 else
   [[ $cpu == x86_64 ]]
   laz=$(find /usr/lib/lazarus -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
@@ -40,13 +45,27 @@ if [[ $widget == cocoa ]]; then
   mv "$app/Contents/Resources/AppIcon.iconset" "$out/"
   codesign --force --sign - "$app/Contents/MacOS/icostart-backup"
   codesign --force --sign - "$app"
-  ditto -c -k --keepParent "$app" "$dist/ICOStart-macOS-arm64.zip"
-  ditto -x -k "$dist/ICOStart-macOS-arm64.zip" "$out/check"
+  archive="$dist/ICOStart-macOS-$mac_arch.zip"
+  ditto -c -k --keepParent "$app" "$archive"
+  ditto -x -k "$archive" "$out/check"
   app="$out/check/ICOStart.app"
   codesign --verify --deep --strict "$app"
   exe="$app/Contents/MacOS/ICOStart"
-  lipo "$exe" -verify_arch arm64
-  lipo "$(dirname "$exe")/icostart-backup" -verify_arch arm64
+  # 2026-12-06：从最终 ZIP 核对两个可执行文件的架构和最低系统版本。
+  [[ $(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$app/Contents/Info.plist") == "$MACOSX_DEPLOYMENT_TARGET" ]]
+  for binary in "$exe" "$(dirname "$exe")/icostart-backup"; do
+    lipo "$binary" -verify_arch "$mac_arch"
+    otool -l "$binary" | awk '
+      $1 == "cmd" { command = $2 }
+      (command == "LC_BUILD_VERSION" && $1 == "minos") ||
+      (command == "LC_VERSION_MIN_MACOSX" && $1 == "version") {
+        print "Minimum macOS:", $2
+        found++
+        split($2, v, ".")
+        if (v[1]+0 > 12 || (v[1]+0 == 12 && (v[2]+0 > 0 || v[3]+0 > 0))) bad=1
+      }
+      END { if (found != 1 || bad) exit 1 }'
+  done
   otool -L "$exe" | tee "$out/dependencies.log"
   if tail -n +2 "$out/dependencies.log" | grep -E '/opt/homebrew|/usr/local/|/Users/runner'; then exit 1; fi
   profile="$HOME/Library/Application Support/ICOStart/profiles/default/profile.json"
