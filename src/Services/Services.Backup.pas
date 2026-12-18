@@ -13,6 +13,7 @@ type
   private
     FStore: TProfileStore;
     procedure ValidateArchive(const ArchivePath: string);
+    procedure ValidateContents(const Zip: TZipFile);
   public
     constructor Create(const Store: TProfileStore);
     procedure ExportToFile(const Destination: string; const Profile: TProfile);
@@ -22,8 +23,9 @@ type
 implementation
 
 uses
-  Winapi.Windows, System.Classes, System.Hash, System.DateUtils,
-  System.Generics.Collections, System.RegularExpressions, Services.VStart6;
+  System.Classes, System.Hash, System.DateUtils, Infrastructure.PlatformFiles,
+  System.Generics.Collections, System.RegularExpressions
+  {$IFDEF MSWINDOWS}, Services.VStart6{$ENDIF};
 
 const
   MaxArchiveBytes = 128 * 1024 * 1024;
@@ -95,6 +97,22 @@ end;
 procedure TBackupService.ValidateArchive(const ArchivePath: string);
 var
   Zip: TZipFile;
+begin
+  if not TFile.Exists(ArchivePath) then raise EBackupValidation.Create('备份文件不存在。');
+  if TFile.GetSize(ArchivePath) > MaxArchiveBytes then
+    raise EBackupValidation.Create('备份文件超过 128MB 限制。');
+  Zip := TZipFile.Create;
+  try
+    Zip.Open(ArchivePath, zmRead);
+    ValidateContents(Zip);
+  finally
+    Zip.Free;
+  end;
+end;
+
+// 2026-12-06：验证当前打开的归档，恢复时从同一文件句柄提取已核验的数据。
+procedure TBackupService.ValidateContents(const Zip: TZipFile);
+var
   Manifest, ProfileJson, AssetHashes: TJSONObject;
   Bytes: TBytes;
   Header: TZipHeader;
@@ -104,11 +122,6 @@ var
   Seen, References: TDictionary<string, string>;
   Draft: TProfile;
 begin
-  if not TFile.Exists(ArchivePath) then
-    raise EBackupValidation.Create('备份文件不存在。');
-  if TFile.GetSize(ArchivePath) > MaxArchiveBytes then
-    raise EBackupValidation.Create('备份文件超过 128MB 限制。');
-  Zip := TZipFile.Create;
   Seen := TDictionary<string, string>.Create;
   References := TDictionary<string, string>.Create;
   Manifest := nil;
@@ -116,7 +129,6 @@ begin
   Draft := nil;
   try
     try
-      Zip.Open(ArchivePath, zmRead);
       if (Zip.FileCount < 2) or (Zip.FileCount > MaxEntries) then
         raise EBackupValidation.Create('备份条目数量不正确。');
       Total := 0;
@@ -187,7 +199,6 @@ begin
     Manifest.Free;
     References.Free;
     Seen.Free;
-    Zip.Free;
   end;
 end;
 
@@ -253,7 +264,7 @@ begin
       AddResource(Item.IconPath);
       // 2026-12-06：将导入到本机资源目录的快捷方式随配置一起迁移。
       if SameText(ExtractFileExt(Item.Target), '.lnk') and
-        Item.Target.StartsWith(IncludeTrailingPathDelimiter(TPath.Combine(FStore.Root, 'assets')), True) then
+        Item.Target.StartsWith(IncludeTrailingPathDelimiter(FStore.AssetRoot), {$IFDEF MSWINDOWS}True{$ELSE}False{$ENDIF}) then
         AddResource(Item.Target);
     end;
     for var Category in Draft.Categories do AddResource(Category.IconName);
@@ -265,14 +276,13 @@ begin
     end;
     Manifest.AddPair('format', 'icostart-backup');
     Manifest.AddPair('formatVersion', TJSONNumber.Create(2));
-    Manifest.AddPair('createdAtUtc', DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), False));
+    Manifest.AddPair('createdAtUtc', DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), True));
     Manifest.AddPair('profileSha256', BytesHash(ProfileBytes));
     Zip.Add(ProfileBytes, 'profile.json');
     Zip.Add(TEncoding.UTF8.GetBytes(Manifest.Format(2)), 'manifest.json');
     Zip.Close;
     ValidateArchive(TempPath);
-    if not MoveFileEx(PChar(TempPath), PChar(Destination),
-      MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then RaiseLastOSError;
+    CommitSiblingFile(TempPath, Destination);
   finally
     Zip.Free;
     Manifest.Free;
@@ -292,8 +302,7 @@ var
   AssetRoot, Name, Path: string;
   Committed: Boolean;
 begin
-  if not SameText(ExtractFileExt(Source), '.vbk6') then ValidateArchive(Source);
-  AssetRoot := TPath.Combine(TPath.Combine(FStore.Root, 'assets'), TGUID.NewGuid.ToString);
+  AssetRoot := TPath.Combine(FStore.AssetRoot, TGUID.NewGuid.ToString);
   Zip := TZipFile.Create;
   Draft := TProfile.Create;
   Names := TDictionary<string, string>.Create;
@@ -302,10 +311,22 @@ begin
   Committed := False;
   try
     if SameText(ExtractFileExt(Source), '.vbk6') then
+      {$IFDEF MSWINDOWS}
       ReadVStart6(Source, AssetRoot, Draft)
+      {$ELSE}
+      raise EBackupValidation.Create('请在 Windows 版 ICOStart 中恢复 .vbk6，再导出 .icostart-backup 并在本机恢复。')
+      {$ENDIF}
     else
     begin
-      Zip.Open(Source, zmRead);
+      try
+        if TFile.GetSize(Source) > MaxArchiveBytes then
+          raise EBackupValidation.Create('备份文件超过 128MB 限制。');
+        Zip.Open(Source, zmRead);
+        ValidateContents(Zip);
+      except
+        on E: EBackupValidation do raise;
+        on E: Exception do raise EBackupValidation.Create('无法读取备份：' + E.Message);
+      end;
       Zip.Read('profile.json', Bytes);
       Json := ParseObject(Bytes);
       Draft.FromJson(Json);

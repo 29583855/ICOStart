@@ -4,7 +4,7 @@ program BackupAssetsSmoke;
 
 uses
   System.SysUtils, System.IOUtils, System.JSON, System.Zip, System.Hash, System.Types,
-  Vcl.Graphics, Domain.Model, Infrastructure.ProfileStore, Services.Backup;
+  System.Classes, Vcl.Graphics, Domain.Model, Infrastructure.ProfileStore, Services.Backup;
 
 // 2026-11-14：校验备份的可移植性及失败后的内存、磁盘状态。
 procedure Check(const Condition: Boolean; const MessageText: string);
@@ -47,6 +47,7 @@ var
   Bytes: TBytes;
   Rejected: Boolean;
   AssetDirectoryCount: Integer;
+  LockedProfile: TFileStream;
 begin
   try
     Root := TPath.Combine(TPath.GetTempPath, 'icostart-assets-' + TGUID.NewGuid.ToString);
@@ -138,14 +139,20 @@ begin
 
       // 2026-11-14：制造配置提交失败，确保原文件及内存保留，失败产生的资源目录被移除。
       AssetDirectoryCount := Length(TDirectory.GetDirectories(TPath.Combine(Store.Root, 'assets')));
-      TDirectory.CreateDirectory(TPath.Combine(Store.Root, 'profile.json.tmp'));
+      // 2026-12-06：保持目标文件打开，令 Windows 拒绝最终替换，独立于临时文件命名。
+      LockedProfile := TFileStream.Create(TPath.Combine(Store.Root, 'profile.json'),
+        fmOpenRead or fmShareDenyWrite);
       Rejected := False;
       try
-        Service.ImportFromFile(ArchivePath, Profile);
-      except
-        on E: EProfileStoreError do Rejected := True;
+        try
+          Service.ImportFromFile(ArchivePath, Profile);
+        except
+          on E: EProfileStoreError do Rejected := True;
+        end;
+      finally
+        LockedProfile.Free;
       end;
-      TDirectory.Delete(TPath.Combine(Store.Root, 'profile.json.tmp'), False);
+      Check(Length(TDirectory.GetFiles(Store.Root, 'profile.json.*.tmp')) = 0, '提交失败遗留临时文件');
       Check(Rejected, '提交失败未上报');
       Check((Profile.CustomBackgroundPath = OldTarget) and
         (OriginalDisk = TFile.ReadAllText(TPath.Combine(Store.Root, 'profile.json'))) and

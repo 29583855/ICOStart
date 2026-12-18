@@ -1102,7 +1102,9 @@ begin
   SaveProfile;
   ApplyShowHotkey;
   ApplyItemHotkeys;
-  if FProfile.StartHide then Hide;
+  // 2026-12-18：在 VCL 自动显示主窗前处理启动隐藏，避免 Application.Run 再次弹出窗体。
+  Application.ShowMainForm := not FProfile.StartHide and
+    not SameText(ParamStr(1), '--tray');
 end;
 
 // 2026-11-14：主窗销毁时释放栏目预览缓存和原有服务对象。
@@ -1151,6 +1153,7 @@ begin
   if (Left = 0) and (Top = 0) and
     not TFile.Exists(TPath.Combine(FStore.Root, 'profile.json')) then Position := poScreenCenter
   else Position := poDesigned;
+  if FProfile.ShowAtCenter then Position := poScreenCenter;
   FCurrentCategoryId := FProfile.LastCategoryId;
 end;
 
@@ -3366,6 +3369,7 @@ begin
   Result := EditHotkeyDialog(Owner, Item, False);
 end;
 // 2026-11-14：设置热键在父窗口内录入，确定才提交，取消不会提前改写配置。
+// 2026-12-18：读取并应用设置页选项，启动项修改失败时保留配置并提示。
 procedure TMainForm.ShowSettingsDialog;
 var
   Dialog: TForm;
@@ -3505,7 +3509,15 @@ begin
       UnregisterHotKey(Handle, 1999);
     end;
     if StartupCheck.Checked <> IsStartupEnabled then
-      if StartupCheck.Checked then EnableStartup else DisableStartup;
+      try
+        if StartupCheck.Checked then EnableStartup else DisableStartup;
+      except
+        on E: Exception do
+        begin
+          MessageDlg('开机启动设置失败：' + E.Message, mtError, [mbOK], 0);
+          Exit;
+        end;
+      end;
     FProfile.AlwaysOnTop := TopCheck.Checked;
     FProfile.AutoHide := AutoHideCheck.Checked;
     FProfile.ShowAtCenter := CenterCheck.Checked;
@@ -3517,6 +3529,12 @@ begin
     FProfile.ShowHotkeyKey := HotkeyEdit.KeyCode;
     if HotkeyChanged then ApplyShowHotkey;
     if FProfile.AlwaysOnTop then FormStyle := fsStayOnTop else FormStyle := fsNormal;
+    if FProfile.ShowAtCenter then
+    begin
+      Position := poScreenCenter;
+      Left := (WorkArea.Left + WorkArea.Right - Width) div 2;
+      Top := (WorkArea.Top + WorkArea.Bottom - Height) div 2;
+    end;
     FHideTimer.Enabled := False;
     SaveProfile;
     FLaunchSurface.Invalidate;
@@ -4845,12 +4863,21 @@ begin
       EnsureRange(FProfile.PanelTop, Area.Top, Area.Bottom - RestoredHeight),
       RestoredWidth, RestoredHeight);
     if FProfile.AlwaysOnTop then FormStyle := fsStayOnTop else FormStyle := fsNormal;
+    if FProfile.ShowAtCenter then
+    begin
+      Left := (Area.Left + Area.Right - RestoredWidth) div 2;
+      Top := (Area.Top + Area.Bottom - RestoredHeight) div 2;
+    end;
     ApplyShowHotkey;
     ApplyItemHotkeys;
     ApplyTheme;
     RefreshCategories;
     RefreshItems;
     FStatus.Caption := '  已恢复备份：' + ExtractFileName(Dialog.FileName);
+    // 2026-12-18：恢复会替换整份配置，关闭旧值仍在的设置窗，避免随后点确定覆盖恢复结果。
+    if Sender is TComponent then
+      if TComponent(Sender).Owner is TForm then
+        TForm(TComponent(Sender).Owner).ModalResult := mrCancel;
   except
     on E: Exception do
     begin

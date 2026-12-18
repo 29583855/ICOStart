@@ -8,7 +8,7 @@ $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $tests = @('CategoryMenuSmoke', 'CategoryIconsSmoke', 'EdgeAutoHideSmoke',
     'ItemTreeSmoke', 'FunctionalSmoke', 'BackupAssetsSmoke', 'DomainSmoke',
     'BackupSmoke', 'ProfileStoreSmoke', 'SystemActionsSmoke', 'SystemLinksSmoke',
-    'PathsSmoke', 'CngCryptoSmoke')
+    'PathsSmoke', 'CngCryptoSmoke', 'PortableCoreSmoke', 'RestorePointSmoke')
 $evidenceRoot = Join-Path $projectRoot 'test-output\release-20261125'
 [IO.Directory]::CreateDirectory($evidenceRoot) | Out-Null
 $utf8 = [Text.UTF8Encoding]::new($false)

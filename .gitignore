@@ -16,6 +16,7 @@ logs/
 /build/
 /dist/
 /test-output/
+/tool/
 /lab/
 /fixtures/VStart/
 /ICOStart.exe

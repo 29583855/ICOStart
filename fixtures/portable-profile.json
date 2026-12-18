@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "lastCategoryId": "work",
+  "skinMode": "picture",
+  "customBackgroundPath": "C:\\用户壁纸\\海 边.png",
+  "skinColor": -2147483643,
+  "overlayColor": 3351057,
+  "pathRoots": {"apps": "D:\\常用 软件"},
+  "categories": [
+    {"id": "work", "name": "办公 工具", "sortOrder": 0},
+    {"id": "empty", "name": "空栏目", "sortOrder": 1}
+  ],
+  "items": [
+    {"id": "folder", "categoryId": "work", "name": "文件夹", "kind": "folder", "target": "", "sortOrder": 0},
+    {"id": "second", "categoryId": "work", "parentFolderId": "folder", "name": "文档", "kind": "file", "target": "D:\\资料\\版本 2.txt", "sortOrder": 9},
+    {"id": "first", "categoryId": "work", "parentFolderId": "folder", "name": "编辑器", "kind": "file", "pathMode": "relative", "baseId": "apps", "target": "编辑 器\\app.exe", "workingDirectory": "项目 A", "hotkeyEnabled": true, "hotkeyModifiers": 6, "hotkeyKey": 112, "sortOrder": 1, "createdAtUtc": "2026-12-06T01:02:03.000Z"}
+  ]
+}

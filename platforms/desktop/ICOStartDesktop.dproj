@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ProjectGuid>{5B3E2B7D-1A3C-4E07-A975-4626AF5B7EAB}</ProjectGuid>
+    <ProjectVersion>20.0</ProjectVersion>
+    <MainSource>ICOStartDesktop.dpr</MainSource>
+    <FrameworkType>FMX</FrameworkType>
+    <DCC_UnitSearchPath>..\..\src\Domain;..\..\src\Services;..\..\src\Infrastructure;$(DCC_UnitSearchPath)</DCC_UnitSearchPath>
+    <Base>True</Base>
+    <Config Condition="'$(Config)'==''">Release</Config>
+    <Platform Condition="'$(Platform)'==''">Win64</Platform>
+    <DCC_Namespace>System;FMX;$(DCC_Namespace)</DCC_Namespace>
+    <DCC_DcuOutput>..\..\build\desktop-probe\$(Platform)\$(Config)\obj</DCC_DcuOutput>
+    <DCC_ExeOutput>..\..\build\desktop-probe\$(Platform)\$(Config)</DCC_ExeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='Win64'">
+    <DCC_Namespace>Winapi;System.Win;$(DCC_Namespace)</DCC_Namespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <DelphiCompile Include="ICOStartDesktop.dpr"><MainSource>True</MainSource></DelphiCompile>
+    <DCCReference Include="Desktop.ProbeForm.pas" />
+  </ItemGroup>
+  <Import Project="$(BDS)\Bin\CodeGear.Delphi.Targets" />
+</Project>

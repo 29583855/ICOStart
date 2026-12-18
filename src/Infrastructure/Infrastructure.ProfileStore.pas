@@ -3,7 +3,7 @@ unit Infrastructure.ProfileStore;
 interface
 
 uses
-  Winapi.Windows, System.SysUtils, System.IOUtils, System.JSON,
+  System.SysUtils, System.IOUtils, System.JSON,
   System.Generics.Defaults, System.Generics.Collections, Domain.Model,
   Infrastructure.Logging;
 
@@ -14,6 +14,7 @@ type
   TProfileStore = class
   private
     FRoot: string;
+    FAssetRoot: string;
     function ProfilePath: string;
     function CorruptProfilePath: string;
     function BackupDirectory: string;
@@ -23,23 +24,26 @@ type
     procedure Save(const Profile: TProfile);
     procedure CreateRestorePoint;
     property Root: string read FRoot;
+    property AssetRoot: string read FAssetRoot;
   end;
 
 implementation
 
+uses Infrastructure.PlatformFiles;
+
+// 2026-12-06：指定根目录时配置与资源均留在该目录，默认按桌面规范存储。
 constructor TProfileStore.Create(const RootOverride: string);
-var
-  LocalAppData: string;
 begin
   inherited Create;
   if RootOverride <> '' then
-    FRoot := RootOverride
+  begin
+    FRoot := RootOverride;
+    FAssetRoot := TPath.Combine(FRoot, 'assets');
+  end
   else
   begin
-    LocalAppData := GetEnvironmentVariable('LOCALAPPDATA');
-    if LocalAppData = '' then
-      LocalAppData := TPath.GetHomePath;
-    FRoot := TPath.Combine(LocalAppData, 'ICOStart\profiles\default');
+    FRoot := DefaultProfileDirectory;
+    FAssetRoot := DefaultAssetDirectory;
   end;
 end;
 
@@ -51,7 +55,7 @@ end;
 function TProfileStore.CorruptProfilePath: string;
 begin
   Result := TPath.Combine(FRoot, 'profile.corrupt.' +
-    FormatDateTime('yyyymmdd-hhnnss', Now) + '.json');
+    FormatDateTime('yyyymmdd-hhnnss', Now) + '-' + TGUID.NewGuid.ToString + '.json');
 end;
 
 function TProfileStore.BackupDirectory: string;
@@ -68,7 +72,7 @@ begin
   if not TFile.Exists(ProfilePath) then Exit;
   TDirectory.CreateDirectory(BackupDirectory);
   Destination := TPath.Combine(BackupDirectory,
-    'profile-' + FormatDateTime('yyyymmdd-hhnnss-zzz', Now) + '.json');
+    'profile-' + FormatDateTime('yyyymmdd-hhnnss-zzz', Now) + '-' + TGUID.NewGuid.ToString + '.json');
   TFile.Copy(ProfilePath, Destination, False);
   Files := TDirectory.GetFiles(BackupDirectory, 'profile-*.json');
   TArray.Sort<string>(Files, TComparer<string>.Default);
@@ -76,6 +80,7 @@ begin
     TFile.Delete(Files[Index]);
 end;
 
+// 2026-12-06：读取失败不覆盖磁盘文件，先保留损坏样本再返回默认面板。
 function TProfileStore.Load: TProfile;
 var
   Text: string;
@@ -83,38 +88,44 @@ var
   SchemaValue: TJSONValue;
 begin
   Result := TProfile.Create;
-  if not TFile.Exists(ProfilePath) then
-  begin
-    Result.EnsureDefaults;
-    Exit;
-  end;
-  Text := TFile.ReadAllText(ProfilePath, TEncoding.UTF8);
-  Value := TJSONObject.ParseJSONValue(Text);
   try
-    if not (Value is TJSONObject) then
-      raise Exception.Create('ICOStart 配置文件不是有效 JSON 对象。');
-    SchemaValue := TJSONObject(Value).GetValue('schemaVersion');
-    if Assigned(SchemaValue) and (StrToIntDef(SchemaValue.Value, 1) > 1) then
-      raise EProfileVersionError.Create('配置文件版本高于当前 ICOStart 支持范围（PROFILE-VERSION-001）。请升级 ICOStart 后再打开。');
-    Result.FromJson(TJSONObject(Value));
-  except
-    on E: EProfileVersionError do
+    if not TFile.Exists(ProfilePath) then
     begin
-      LogException('PROFILE-VERSION-001', E);
-      Result.Free;
-      raise;
-    end;
-    on E: Exception do
-    begin
-      LogException('PROFILE-LOAD-001', E);
-      if TFile.Exists(ProfilePath) then
-        MoveFileEx(PChar(ProfilePath), PChar(CorruptProfilePath), MOVEFILE_WRITE_THROUGH);
-      Result.Free;
-      Result := TProfile.Create;
       Result.EnsureDefaults;
+      Exit;
     end;
+    Text := TFile.ReadAllText(ProfilePath, TEncoding.UTF8);
+    Value := TJSONObject.ParseJSONValue(Text);
+    try
+      try
+        if not (Value is TJSONObject) then
+          raise Exception.Create('ICOStart 配置文件不是有效 JSON 对象。');
+        SchemaValue := TJSONObject(Value).GetValue('schemaVersion');
+        if Assigned(SchemaValue) and (StrToIntDef(SchemaValue.Value, 1) > 1) then
+          raise EProfileVersionError.Create('配置版本过高（PROFILE-VERSION-001），请升级 ICOStart。');
+        Result.FromJson(TJSONObject(Value));
+      except
+        on E: EProfileVersionError do
+        begin
+          LogException('PROFILE-VERSION-001', E);
+          raise;
+        end;
+        on E: Exception do
+        begin
+          LogException('PROFILE-LOAD-001', E);
+          TFile.Move(ProfilePath, CorruptProfilePath);
+          FreeAndNil(Result);
+          Result := TProfile.Create;
+          Result.EnsureDefaults;
+        end;
+      end;
+    finally
+      Value.Free;
+    end;
+  except
+    Result.Free;
+    raise;
   end;
-  Value.Free;
 end;
 
 procedure TProfileStore.Save(const Profile: TProfile);
@@ -128,11 +139,13 @@ begin
     Root := Profile.ToJson;
     try
       Output := Root.Format(2);
-      TempPath := ProfilePath + '.tmp';
-      TFile.WriteAllText(TempPath, Output, TEncoding.UTF8);
-      if not MoveFileEx(PChar(TempPath), PChar(ProfilePath),
-        MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
-        RaiseLastOSError;
+      TempPath := ProfilePath + '.' + TGUID.NewGuid.ToString + '.tmp';
+      try
+        TFile.WriteAllText(TempPath, Output, TEncoding.UTF8);
+        CommitSiblingFile(TempPath, ProfilePath);
+      finally
+        if TFile.Exists(TempPath) then TFile.Delete(TempPath);
+      end;
     finally
       Root.Free;
     end;

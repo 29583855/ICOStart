@@ -17,7 +17,7 @@ implementation
 
 uses
   System.IOUtils, System.DateUtils, System.SyncObjs, System.Zip, System.Classes,
-  Winapi.Windows;
+  Infrastructure.PlatformFiles;
 
 var
   LogLock: TCriticalSection;
@@ -45,7 +45,7 @@ end;
 
 function LogDirectory: string;
 begin
-  Result := TPath.Combine(TPath.GetHomePath, 'AppData\Local\ICOStart\logs');
+  Result := DefaultLogDirectory;
   TDirectory.CreateDirectory(Result);
 end;
 
@@ -64,7 +64,7 @@ var
   FileName, Line: string;
 begin
   FileName := TPath.Combine(LogDirectory, FormatDateTime('yyyymmdd', TTimeZone.Local.ToUniversalTime(Now)) + '.log');
-  Line := Format('%s [%s] %s %s', [DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), False),
+  Line := Format('%s [%s] %s %s', [DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), True),
     LevelText(Level), EventId, MessageText]) + sLineBreak;
   LogLock.Acquire;
   try
@@ -84,13 +84,17 @@ var
 begin
   LogLock.Acquire;
   try
-    SummaryFile := TPath.Combine(TPath.GetTempPath, 'ICOStart-diagnostics.txt');
+    SummaryFile := TPath.Combine(TPath.GetTempPath, TGUID.NewGuid.ToString + '.txt');
     Summary := TStringList.Create;
     try
       Summary.Add('ICOStart diagnostic package');
-      Summary.Add('createdUtc=' + DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), False));
+      Summary.Add('createdUtc=' + DateToISO8601(TTimeZone.Local.ToUniversalTime(Now), True));
       Summary.Add('os=' + TOSVersion.ToString);
+      {$IFDEF CPUARM64}
+      Architecture := 'arm64';
+      {$ELSE}
       if SizeOf(Pointer) = 8 then Architecture := 'x64' else Architecture := 'x86';
+      {$ENDIF}
       Summary.Add('processArchitecture=' + Architecture);
       Summary.Add('content=logs-and-environment-only');
       Summary.SaveToFile(SummaryFile, TEncoding.UTF8);
@@ -99,7 +103,7 @@ begin
         Archive.Open(FileName, zmWrite);
         Archive.Add(SummaryFile, 'environment.txt');
         for LogFile in TDirectory.GetFiles(LogDirectory, '*.log') do
-          Archive.Add(LogFile, 'logs\' + ExtractFileName(LogFile));
+          Archive.Add(LogFile, 'logs/' + ExtractFileName(LogFile));
       finally
         Archive.Free;
       end;
