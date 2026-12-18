@@ -6,10 +6,10 @@ ICOStart 是使用 Delphi 12.3 VCL 开发的 Windows 桌面启动器，提供自
 
 ## 下载与使用
 
-当前预览版为 `v0.1.0-preview.20261218.2`。请按 Windows 架构选择运行包。
+当前预览版为 `v0.1.0-preview.20261218.3`。请按 Windows 架构选择运行包。
 
-- `ICOStart-0.1.0-preview.20261218.2-windows-x64.zip` 适用于 64 位 Windows。
-- `ICOStart-0.1.0-preview.20261218.2-windows-x86.zip` 可用于 32 位或 64 位 Windows。
+- `ICOStart-0.1.0-preview.20261218.3-windows-x64.zip` 适用于 64 位 Windows。
+- `ICOStart-0.1.0-preview.20261218.3-windows-x86.zip` 可用于 32 位或 64 位 Windows。
 - `SHA256SUMS.txt`：压缩包的 SHA-256 校验值。
 
 解压完整压缩包，保留 `ICOStart.exe` 与 `resources` 目录的相对位置，然后运行 `ICOStart.exe`。程序关闭主窗口后会留在托盘；托盘菜单可以退出。更新前先从托盘退出旧进程，再解压新版本。
@@ -35,13 +35,13 @@ VStart5/6 原生数据的完整 Reader/Writer、密码保护与加密，以及�
 
 ```powershell
 # 编译两个架构并制作可独立解压运行的 Release 包
-.\scripts\Build-Release.ps1 -Version 0.1.0-preview.20261218.2
+.\scripts\Build-Release.ps1 -Version 0.1.0-preview.20261218.3
 
 # 对两个架构分别执行 15 项相关回归测试
 .\scripts\Test-Release.ps1
 ```
 
-工具安装位置不同可使用两个脚本的 `-BdsRoot` 参数。Release 可执行文件生成于 `Win64\Release`、`Win32\Release`。ZIP 包和校验文件位于 `dist\0.1.0-preview.20261218.2`，构建与测试记录位于 `test-output`。
+工具安装位置不同可使用两个脚本的 `-BdsRoot` 参数。Release 可执行文件生成于 `Win64\Release`、`Win32\Release`。ZIP 包和校验文件位于 `dist\0.1.0-preview.20261218.3`，构建与测试记录位于 `test-output`。
 
 也可以在 Delphi IDE 中打开 `ICOStart.dproj`，选择 `Release` 与 `Win64` 或 `Win32` 后编译。脚本构建不需要 VStart6 本机目录。
 
