@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, StdCtrls, ExtCtrls, Dialogs, ComCtrls,
-  fpjson, jsonparser, LCLIntf, LazUTF8, Clipbrd, BaseUnix, Process;
+  fpjson, jsonparser, LCLIntf, LazUTF8, Clipbrd, BaseUnix, Process
+  {$ifdef darwin}, Graphics, Menus, Math, Types, LCLType{$endif};
 
 type
   TLauncher = class(TForm)
@@ -18,6 +19,9 @@ type
     Up: TButton;
     Profile: TJSONObject;
     Folder, StorePath: string;
+    {$ifdef darwin}
+    {$I macpanel-fields.inc}
+    {$endif}
     procedure Rebuild;
     procedure RefreshList(Sender: TObject);
     procedure ChangeCategory(Sender: TObject);
@@ -105,10 +109,11 @@ end;
 // 2026-12-06：初始化原生窗口、用户配置与各操作入口。
 constructor TLauncher.Create(AOwner: TComponent);
 var
-  Bar: TPanel;
+  {$ifndef darwin}Bar: TPanel;{$endif}
   Base: string;
   Timer: TTimer;
 
+  {$ifndef darwin}
   // 2026-12-06：在底部栏创建按文字宽度排列的操作按钮。
   function Button(const Title: string; Handler: TNotifyEvent): TButton;
   begin
@@ -118,11 +123,15 @@ var
     Result.Caption := Title;
     Result.OnClick := Handler;
   end;
+  {$endif}
 
 begin
   inherited CreateNew(AOwner);
   Caption := 'ICOStart';
   Position := poScreenCenter;
+  {$ifdef darwin}
+  InitMacPanel;
+  {$else}
   SetBounds(0, 0, 620, 410);
   Constraints.MinWidth := 520;
   Constraints.MinHeight := 240;
@@ -150,6 +159,7 @@ begin
   Entries.Parent := Tabs;
   Entries.Align := alClient;
   Entries.OnDblClick := @ActivateItem;
+  {$endif}
   {$ifdef darwin}
   Base := GetUserDir + 'Library/Application Support';
   {$else}
@@ -175,6 +185,7 @@ end;
 // 2026-12-06：配置对象统一管理各栏目和项目数据。
 destructor TLauncher.Destroy;
 begin
+  {$ifdef darwin}FreeMacPanel;{$endif}
   if Assigned(Tabs) then Tabs.OnChange := nil;
   if Assigned(Search) then Search.OnChange := nil;
   Categories.Free;
@@ -225,6 +236,7 @@ var
   Category, Query: string;
   I: Integer;
 begin
+  {$ifdef darwin}Page := 0; Hover := -1; Surface.Invalidate;{$endif}
   Entries.Clear;
   Up.Enabled := Folder <> '';
   if Tabs.TabIndex < 0 then Exit;
@@ -239,7 +251,11 @@ begin
     begin
       if Row.Get('parentFolderId', '') <> Folder then Continue;
     end
+    {$ifdef darwin}
+    else if Pos(Query, UTF8LowerCase(DisplayName(Row))) = 0 then Continue;
+    {$else}
     else if Pos(Query, UTF8LowerCase(Row.Get('name', '') + ' ' + TargetOf(Row))) = 0 then Continue;
+    {$endif}
     InsertSorted(Entries.Items, Row);
   end;
 end;
@@ -341,6 +357,7 @@ begin
   Dialog := TOpenDialog.Create(Self);
   try
     if not Dialog.Execute then Exit;
+    {$ifdef darwin}AddMacTarget(Dialog.FileName, Category); Exit;{$endif}
     Draft := Profile.Clone as TJSONObject;
     try
       CreateGUID(Id);
@@ -460,16 +477,21 @@ begin
     ActivateItem(nil);
     if (Entries.Items.Count <> 2) or (Entries.Items[0] <> '编辑器') then raise Exception.Create('子项排序不匹配');
     GoUp(nil);
-    Search.Text := '版本 2';
+    {$ifdef darwin}Search.Text := '文档';{$else}Search.Text := '版本 2';{$endif}
     if (Entries.Items.Count <> 1) or (Entries.Items[0] <> '文档') then raise Exception.Create('中文搜索未命中');
     Tabs.TabIndex := 1;
     ChangeCategory(nil);
     if Entries.Items.Count <> 0 then raise Exception.Create('空栏目显示异常');
+    {$ifdef darwin}TestMacPanel;{$endif}
     WriteLn('PASS: native form visible, category, folder, order, Unicode search, empty category');
     Application.Terminate;
   except
     on E: Exception do begin WriteLn(StdErr, E.Message); Halt(1); end;
   end;
 end;
+
+{$ifdef darwin}
+{$I macpanel.inc}
+{$endif}
 
 end.

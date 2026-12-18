@@ -15,9 +15,10 @@ if [[ $(uname) == Darwin ]]; then
     *) echo "Unsupported macOS CPU: $cpu" >&2; exit 1 ;;
   esac
   export MACOSX_DEPLOYMENT_TARGET=12.0
+  clang++ -std=c++14 -fobjc-arc -mmacosx-version-min=12.0 -c platforms/lcl/macicons.mm -o "$out/units/macicons.o"
   laz="$RUNNER_TEMP/lazarus"
   widget=cocoa
-  link_options+=(-WM12.0 -k-ld_classic)
+  link_options+=(-WM12.0 -k-ld_classic "-k$out/units/macicons.o" -k-lc++)
 else
   [[ $cpu == x86_64 ]]
   laz=$(find /usr/lib/lazarus -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
@@ -34,6 +35,7 @@ if [[ $widget == cocoa ]]; then
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/AppIcon.iconset"
   cp "$out/bin/"* "$app/Contents/MacOS/"
   cp platforms/lcl/Info.plist "$app/Contents/Info.plist"
+  cp -R resources/Themes "$app/Contents/Resources/"
   for n in 16 32 128 256 512; do
     for scale in 1 2; do
       suffix=''; if [[ $scale == 2 ]]; then suffix='@2x'; fi
