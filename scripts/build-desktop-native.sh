@@ -100,7 +100,8 @@ else
   open -n "$app"
   swift -e 'import Cocoa; for _ in 0..<30 { if NSRunningApplication.runningApplications(withBundleIdentifier: "io.github.icostart.launcher").contains(where: { $0.isFinishedLaunching && !$0.isHidden }) { exit(0) }; Thread.sleep(forTimeInterval: 1) }; exit(1)'
   pkill -x ICOStart
-  ICOSTART_GUI_TEST=1 "$exe" | tee "$out/window.log"
+  ICOSTART_PREVIEW="$out/panel.png" ICOSTART_GUI_TEST=1 "$exe" | tee "$out/window.log"
+  test -s "$out/panel.png"
 fi
 grep -F 'PASS: native form visible' "$out/window.log"
 cd "$dist"

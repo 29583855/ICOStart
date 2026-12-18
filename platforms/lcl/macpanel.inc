@@ -559,7 +559,7 @@ begin
   end;
   DragOrigin := P;
   DragBounds := BoundsRect;
-  Surface.MouseCapture := True;
+  SetCaptureControl(Surface);
 end;
 
 // 2026-12-18：移动标题、缩放窗体及悬停高亮，使用屏幕坐标避免抖动。
@@ -590,7 +590,7 @@ begin
      (Abs(P.X-DragOrigin.X) > Abs(P.Y-DragOrigin.Y)) then
     Page := EnsureRange(Page-Sign(P.X-DragOrigin.X),0,PageCount-1);
   PanelGesture := 0;
-  Surface.MouseCapture := False;
+  if GetCaptureControl = Surface then SetCaptureControl(nil);
   Surface.Invalidate;
 end;
 
@@ -627,7 +627,9 @@ end;
 procedure TLauncher.TestMacPanel;
 var
   Row, Saved: TJSONObject;
-  AppPath, Id: string;
+  AppPath, Id, PreviewPath: string;
+  Capture: TBitmap;
+  Preview: TPortableNetworkGraphic;
 begin
   AppPath := '/System/Applications/Calculator.app';
   AddMacTarget(AppPath,'empty');
@@ -650,7 +652,25 @@ begin
   Search.Text := '我的计算器';
   if Entries.Items.Count <> 1 then raise Exception.Create('别名搜索失败');
   Surface.Repaint;
-  if (Wallpaper.Width = 0) or Entries.Visible or Tabs.Visible or not Surface.Showing then
+  if (Wallpaper.Width = 0) or Entries.Visible or Tabs.Visible or not Surface.IsVisible then
     raise Exception.Create('皮肤网格未显示');
+  PreviewPath := GetEnvironmentVariable('ICOSTART_PREVIEW');
+  if PreviewPath <> '' then
+  begin
+    Search.Clear;
+    AddMacTarget('/System/Applications/Calendar.app','empty');
+    AddMacTarget('/System/Applications/Preview.app','empty');
+    AddMacTarget('/System/Applications/Notes.app','empty');
+    Surface.Repaint;
+    Capture := GetFormImage;
+    Preview := TPortableNetworkGraphic.Create;
+    try
+      Preview.Assign(Capture);
+      Preview.SaveToFile(PreviewPath);
+    finally
+      Preview.Free;
+      Capture.Free;
+    end;
+  end;
   WriteLn('PASS: Mac icon grid, bundled skin, legacy names, persisted alias, private target');
 end;
