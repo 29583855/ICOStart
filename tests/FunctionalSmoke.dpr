@@ -3,7 +3,7 @@ program FunctionalSmoke;
 {$APPTYPE CONSOLE}
 
 uses
-  System.SysUtils, System.JSON, System.Generics.Collections, Winapi.Windows,
+  System.SysUtils, System.IOUtils, System.JSON, System.Generics.Collections, Winapi.Windows,
   Domain.Model,
   Infrastructure.Launching,
   Infrastructure.SystemActions,
@@ -66,6 +66,61 @@ begin
   finally
     Item.Free;
     Profile.Free;
+  end;
+end;
+
+// 2026-12-18：只验证右键定位目标，不打开资源管理器或执行任何测试项目。
+procedure TestItemLocation;
+var
+  Profile: TProfile;
+  Item: TLaunchItem;
+  Root, FileName: string;
+  Rejected: Boolean;
+begin
+  Root := TPath.Combine(TPath.GetTempPath, TGUID.NewGuid.ToString);
+  FileName := TPath.Combine(Root, '带空格, 测试.txt');
+  TDirectory.CreateDirectory(Root);
+  Profile := TProfile.Create;
+  Item := TLaunchItem.Create;
+  try
+    TFile.WriteAllText(FileName, 'fixture');
+    Item.Kind := lkFile;
+    Item.Target := FileName;
+    Item.Arguments := '/ignored';
+    Item.WorkingDirectory := '%WINDIR%';
+    Check(ResolveItemLocation(Item, Profile) = FileName, '未定位到实际文件');
+    Item.Kind := lkFolder;
+    Item.Target := '%WINDIR%';
+    Check(SameText(ResolveItemLocation(Item, Profile), GetEnvironmentVariable('WINDIR')), '目录变量未展开');
+    Item.Target := '';
+    Check(not CanLocateItem(Item), '面板文件夹不应允许定位');
+    Item.Target := FileName;
+    for var Kind in [lkUrl, lkSystem, lkText] do
+    begin
+      Item.Kind := Kind;
+      Check(not CanLocateItem(Item), '非磁盘项目不应允许定位');
+    end;
+    Item.Kind := lkFile;
+    Item.Target := 'systemlink:explorer';
+    Check(not CanLocateItem(Item), '系统链接不应允许定位');
+    Profile.PathRoots.Add('fixture', Root);
+    Item.PathMode := 'relative';
+    Item.BaseId := 'fixture';
+    Item.Target := ExtractFileName(FileName);
+    Check(ResolveItemLocation(Item, Profile) = FileName, '相对目标定位错误');
+    TFile.Delete(FileName);
+    Rejected := False;
+    try
+      ResolveItemLocation(Item, Profile);
+    except
+      on E: Exception do Rejected := True;
+    end;
+    Check(Rejected, '失效目标没有拒绝');
+  finally
+    Item.Free;
+    Profile.Free;
+    if TFile.Exists(FileName) then TFile.Delete(FileName);
+    TDirectory.Delete(Root);
   end;
 end;
 
@@ -184,10 +239,11 @@ end;
 begin
   try
     TestLaunching;
+    TestItemLocation;
     TestSkinPersistence;
     TestPowerRequests;
     TestCatalog;
-    Writeln('PASS: launching, skin persistence, power requests, shared catalog');
+    Writeln('PASS: launching, item location, skin persistence, power requests, shared catalog');
   except
     on E: Exception do
     begin

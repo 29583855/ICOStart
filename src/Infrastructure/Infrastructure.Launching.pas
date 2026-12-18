@@ -16,10 +16,15 @@ type
 function BuildLaunchRequest(const Item: TLaunchItem;
   const Profile: TProfile): TLaunchRequest;
 
+function CanLocateItem(const Item: TLaunchItem): Boolean;
+function ResolveItemLocation(const Item: TLaunchItem; const Profile: TProfile): string;
+procedure OpenItemLocation(const Item: TLaunchItem; const Profile: TProfile);
+
 implementation
 
 uses
-  Winapi.Windows, System.SysUtils, System.IOUtils, Infrastructure.Paths;
+  Winapi.Windows, Winapi.ActiveX, Winapi.ShlObj, System.SysUtils, System.IOUtils,
+  System.Win.ComObj, Infrastructure.Paths;
 
 // 2026-11-14：展开环境变量，保留目标和参数的边界，不拼接 Shell 命令行。
 function ExpandLaunchEnvironment(const Value: string): string;
@@ -69,6 +74,45 @@ begin
   end
   else if (Item.PathMode <> '') and not SameText(Item.PathMode, 'absolute') then
     raise Exception.Create('未知路径模式：' + Item.PathMode);
+end;
+
+// 2026-12-18：弹出菜单时只判断项目类型，不探测磁盘、移动设备或网络共享。
+function CanLocateItem(const Item: TLaunchItem): Boolean;
+begin
+  Result := Assigned(Item) and (Item.Kind in [lkFile, lkFolder]) and
+    (Trim(Item.Target) <> '') and not Item.Target.StartsWith('system:', True) and
+    not Item.Target.StartsWith('systemlink:', True) and not Item.Target.Contains('://');
+end;
+
+// 2026-12-18：复用启动目标的环境变量与相对路径映射，不把参数或工作目录当作定位目标。
+function ResolveItemLocation(const Item: TLaunchItem; const Profile: TProfile): string;
+begin
+  if not CanLocateItem(Item) then raise Exception.Create('此项目没有可定位的文件或文件夹。');
+  Result := BuildLaunchRequest(Item, Profile).Target;
+  if not FileExists(Result) and not DirectoryExists(Result) then
+    raise Exception.Create('目标不存在或无法访问：' + Result);
+  Result := ExpandFileName(Result);
+end;
+
+// 2026-12-18：用完整的 Shell 项目标识打开父目录并选中目标，不拼接资源管理器命令行。
+procedure OpenItemLocation(const Item: TLaunchItem; const Profile: TProfile);
+var
+  Target: string;
+  Pidl: PItemIDList;
+begin
+  Target := ResolveItemLocation(Item, Profile);
+  OleCheck(CoInitialize(nil));
+  try
+    Pidl := ILCreateFromPath(PChar(Target));
+    if not Assigned(Pidl) then raise Exception.Create('无法识别目标：' + Target);
+    try
+      OleCheck(SHOpenFolderAndSelectItems(Pidl, 0, nil, 0));
+    finally
+      ILFree(Pidl);
+    end;
+  finally
+    CoUninitialize;
+  end;
 end;
 
 end.

@@ -91,6 +91,7 @@ type
     FSettingsMenu: TPopupMenu;
     FThemeMenu: TPopupMenu;
     FItemMenu: TPopupMenu;
+    FEditItemCommand, FRenameItemCommand, FLocateItemCommand, FGroupItemCommand: TMenuItem;
     FCategoryMenu: TPopupMenu;
     FAddMenu: TPopupMenu;
     FPowerMenu: TPopupMenu;
@@ -137,6 +138,8 @@ type
     procedure EditSelectedItem;
     procedure RenameSelectedItem;
     procedure DeleteSelectedItem;
+    procedure UpdateItemMenu(Sender: TObject);
+    procedure OpenItemLocationClick(Sender: TObject);
     procedure EditSelectedItemClick(Sender: TObject);
     procedure RenameSelectedItemClick(Sender: TObject);
     procedure DeleteSelectedItemClick(Sender: TObject);
@@ -213,7 +216,6 @@ type
     procedure LaunchSurfaceMouseLeave(Sender: TObject);
     procedure LaunchSurfaceMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
-    procedure LaunchSurfaceDblClick(Sender: TObject);
     procedure FormResize(Sender: TObject);
     procedure ApplyRoundedWindowRegion;
     procedure DismissTransientPanels;
@@ -238,6 +240,7 @@ type
     procedure ShowSettingsDialog;
     procedure ShowThemeMenu;
     function PartAt(const PointValue: TPoint): Integer;
+    function ItemForPart(Part: Integer): TLaunchItem;
     function ResizeCursorAt(const PointValue: TPoint): TCursor;
     function TopButtonRect(const Index: Integer): TRect;
     function TabRect(const Index: Integer): TRect;
@@ -1190,6 +1193,16 @@ end;
 procedure TMainForm.BuildUi;
 var
   MenuItem: TMenuItem;
+
+  // 2026-12-18：创建项目菜单时直接绑定事件，避免通过标题或位置识别命令。
+  function AddItemCommand(const Title: string; Handler: TNotifyEvent): TMenuItem;
+  begin
+    Result := TMenuItem.Create(FItemMenu);
+    Result.Caption := Title;
+    Result.OnClick := Handler;
+    FItemMenu.Items.Add(Result);
+  end;
+
 begin
   Caption := 'ICOStart';
   BorderStyle := bsNone;
@@ -1260,7 +1273,6 @@ begin
   FLaunchSurface.OnMouseMove := LaunchSurfaceMouseMove;
   FLaunchSurface.OnMouseLeave := LaunchSurfaceMouseLeave;
   FLaunchSurface.OnMouseUp := LaunchSurfaceMouseUp;
-  FLaunchSurface.OnDblClick := LaunchSurfaceDblClick;
   FLaunchSurface.Cursor := crHandPoint;
   FLaunchSurface.ShowHint := True;
 
@@ -1297,23 +1309,17 @@ begin
     FPowerMenu.Items.Add(MenuItem);
   end;
   FItemMenu := TPopupMenu.Create(Self);
-  for var ItemCaption in ['编辑项目', '重命名', '-', '移动到分类', '上移', '下移', '-', '删除'] do
-  begin
-    MenuItem := TMenuItem.Create(FItemMenu);
-    MenuItem.Caption := ItemCaption;
-    if ItemCaption = '编辑项目' then MenuItem.OnClick := EditSelectedItemClick
-    else if ItemCaption = '重命名' then MenuItem.OnClick := RenameSelectedItemClick
-    else if ItemCaption = '移动到分类' then MenuItem.OnClick := MoveSelectionClick
-    else if ItemCaption = '上移' then MenuItem.OnClick := SortUpClick
-    else if ItemCaption = '下移' then MenuItem.OnClick := SortDownClick
-    else if ItemCaption = '删除' then MenuItem.OnClick := DeleteSelectedItemClick;
-    FItemMenu.Items.Add(MenuItem);
-  end;
-  // 2026-11-14：归组为面板文件夹是项目能力，具体菜单外观仍待参考动态核验。
-  MenuItem := TMenuItem.Create(FItemMenu);
-  MenuItem.Caption := '组合为文件夹';
-  MenuItem.OnClick := GroupSelectionClick;
-  FItemMenu.Items.Insert(3, MenuItem);
+  FItemMenu.OnPopup := UpdateItemMenu;
+  FEditItemCommand := AddItemCommand('编辑项目', EditSelectedItemClick);
+  FRenameItemCommand := AddItemCommand('重命名', RenameSelectedItemClick);
+  FLocateItemCommand := AddItemCommand('打开所在文件夹', OpenItemLocationClick);
+  FItemMenu.Items.Add(NewLine);
+  FGroupItemCommand := AddItemCommand('组合为文件夹', GroupSelectionClick);
+  AddItemCommand('移动到分类', MoveSelectionClick);
+  AddItemCommand('上移', SortUpClick);
+  AddItemCommand('下移', SortDownClick);
+  FItemMenu.Items.Add(NewLine);
+  AddItemCommand('删除', DeleteSelectedItemClick);
   FCategoryMenu := TPopupMenu.Create(Self);
   for var CategoryCommand := Low(TCategoryCommand) to High(TCategoryCommand) do
   begin
@@ -2180,14 +2186,36 @@ begin
   end;
   Surface.Pen.Width := 1;
 end;
+
+// 2026-12-18：仅将命中的项目区域映射为启动项，栏目按钮和空白区域不返回选中项。
+function TMainForm.ItemForPart(Part: Integer): TLaunchItem;
+begin
+  Result := nil;
+  if (Part >= PartItemBase) and (Part < PartCommandBase) then
+    Result := FVisibleItems[Part - PartItemBase];
+end;
+
+// 2026-12-18：按实际落点分发双击，左右箭头的第二次按下仍执行栏目滚动。
 procedure TMainForm.LaunchSurfaceMouseDown(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 var
   Part: Integer;
   PointValue: TPoint;
 begin
-  if ssDouble in Shift then Exit;
+  if (Button = mbLeft) and Assigned(FItemDragItem) then ResetItemDrag;
   Part := PartAt(Point(X, Y));
+  if ssDouble in Shift then
+  begin
+    if Button <> mbLeft then Exit;
+    if (Part <> PartCategoryPrevious) and (Part <> PartCategoryNext) then
+    begin
+      var HitItem := ItemForPart(Part);
+      if Assigned(HitItem) and (HitItem = FSelectedItem) and not FProfile.SingleClickRun and
+        not FPageDragging and (FPageOffset = 0) and not (ssCtrl in Shift) and not (ssShift in Shift) then
+        LaunchItem(HitItem);
+      Exit;
+    end;
+  end;
   // 2026-11-14：画布点击把焦点交还主窗，避免隐藏编辑框吞掉复制、撤销和返回键。
   if Part <> PartSearch then ActiveControl := nil;
   if Button = mbRight then
@@ -2202,14 +2230,6 @@ begin
         SetSingleSelection(FVisibleItems[Part - PartItemBase])
       else
         FSelectedItem := FVisibleItems[Part - PartItemBase];
-      var Editable := False;
-      for var Category in FProfile.Categories do
-        if Category.Id = FCurrentCategoryId then Editable := not Category.IsLocked;
-      FItemMenu.Items[0].Enabled := Editable and (FSelectedItems.Count = 1);
-      FItemMenu.Items[1].Enabled := Editable and (FSelectedItems.Count = 1);
-      FItemMenu.Items[3].Enabled := Editable and (FSearch.Text = '') and (FSelectedItems.Count > 1);
-      for var I := 4 to FItemMenu.Items.Count - 1 do
-        FItemMenu.Items[I].Enabled := Editable;
       FItemMenu.Popup(PointValue.X, PointValue.Y);
     end;
     Exit;
@@ -2420,6 +2440,8 @@ begin
     FHideTimer.Enabled := True;
   end;
 end;
+
+// 2026-12-18：单击运行要求按下和释放命中同一项目，启动前清除待处理的按下状态。
 procedure TMainForm.LaunchSurfaceMouseUp(Sender: TObject; Button: TMouseButton;
   Shift: TShiftState; X, Y: Integer);
 begin
@@ -2435,9 +2457,11 @@ begin
   end;
   if (Button = mbLeft) and Assigned(FItemDragItem) then
   begin
-    if FProfile.SingleClickRun and not (ssCtrl in Shift) and not (ssShift in Shift) then
-      LaunchItem(FItemDragItem);
+    var PressedItem := FItemDragItem;
     FItemDragItem := nil;
+    if FProfile.SingleClickRun and not (ssCtrl in Shift) and not (ssShift in Shift) and
+      (ItemForPart(PartAt(Point(X, Y))) = PressedItem) then
+      LaunchItem(PressedItem);
   end;
   if (Button = mbLeft) and FPageDragging then
   begin
@@ -2873,12 +2897,6 @@ begin
   SaveProfile;
   ApplyTheme;
   RefreshItems;
-end;
-
-procedure TMainForm.LaunchSurfaceDblClick(Sender: TObject);
-begin
-  if not FProfile.SingleClickRun and not FPageDragging and (FPageOffset = 0) then
-    LaunchItem(FSelectedItem);
 end;
 
 procedure TMainForm.RefreshCategories;
@@ -3961,6 +3979,35 @@ begin
     ApplyItemHotkeys;
     SaveProfile;
     RefreshItems;
+  end;
+end;
+
+// 2026-12-18：定位是只读操作，锁定栏目仍允许定位，编辑命令继续受锁定及多选限制。
+procedure TMainForm.UpdateItemMenu(Sender: TObject);
+var
+  Editable, SingleItem: Boolean;
+begin
+  Editable := False;
+  for var Category in FProfile.Categories do
+    if Category.Id = FCurrentCategoryId then Editable := not Category.IsLocked;
+  SingleItem := (FSelectedItems.Count = 1) and Assigned(FSelectedItem);
+  for var I := 0 to FItemMenu.Items.Count - 1 do
+    FItemMenu.Items[I].Enabled := Editable;
+  FEditItemCommand.Enabled := Editable and SingleItem;
+  FRenameItemCommand.Enabled := Editable and SingleItem;
+  FGroupItemCommand.Enabled := Editable and (FSearch.Text = '') and (FSelectedItems.Count > 1);
+  FLocateItemCommand.Enabled := SingleItem and CanLocateItem(FSelectedItem);
+end;
+
+// 2026-12-18：仅在用户点击时访问磁盘，失效路径给出提示，不执行项目或其参数。
+procedure TMainForm.OpenItemLocationClick(Sender: TObject);
+begin
+  if (FSelectedItems.Count <> 1) or not CanLocateItem(FSelectedItem) then Exit;
+  try
+    OpenItemLocation(FSelectedItem, FProfile);
+  except
+    on E: Exception do
+      MessageDlg('无法打开所在文件夹：' + E.Message, mtWarning, [mbOK], 0);
   end;
 end;
 
