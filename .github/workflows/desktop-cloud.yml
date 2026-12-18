@@ -32,7 +32,26 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends fp-compiler fp-units-misc lcl-gtk2 lcl-units xvfb xauth xdotool desktop-file-utils
           else
-            command -v fpc || brew install fpc
+            if [[ $(uname -m) == x86_64 ]]; then
+              # 2026-12-18：Intel 使用官方预编译 RTL，避免新版汇编器导致 Homebrew 从源码安装失败。
+              dmg="$RUNNER_TEMP/fpc-3.2.2.dmg"
+              mount="$RUNNER_TEMP/fpc-volume"
+              mkdir -p "$mount"
+              curl -fL --retry 3 'https://downloads.sourceforge.net/project/freepascal/Mac%20OS%20X/3.2.2/fpc-3.2.2.intelarm64-macosx.dmg' -o "$dmg"
+              echo "05d4510c8c887e3c68de20272abf62171aa5b2ef1eba6bce25e4c0bc41ba8b7d  $dmg" | shasum -a 256 -c -
+              hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+              pkgutil --expand-full "$mount/fpc-3.2.2-intelarm64-macosx.mpkg/Contents/Packages/fpc-3.2.2-intelarm64-macosx.pkg" "$RUNNER_TEMP/fpc-package"
+              hdiutil detach "$mount"
+              prefix="$RUNNER_TEMP/fpc-package/Payload/usr/local"
+              export PATH="$prefix/bin:$PATH"
+              echo "$prefix/bin" >> "$GITHUB_PATH"
+              fpcmkcfg -d "basepath=$prefix/lib/fpc/3.2.2" -o "$HOME/.fpc.cfg"
+              echo "-XR$(xcrun --show-sdk-path)" >> "$HOME/.fpc.cfg"
+              echo '-k-ld_classic' >> "$HOME/.fpc.cfg"
+              test "$(fpc -iTP)" = x86_64
+            else
+              command -v fpc || brew install fpc
+            fi
             git clone --quiet --depth 1 --branch lazarus_4_4 https://gitlab.com/freepascal.org/lazarus/lazarus.git "$RUNNER_TEMP/lazarus"
             cd "$RUNNER_TEMP/lazarus"
             test "$(git rev-parse HEAD)" = 98f9c7a7a102139e43b39050ebbb5c48d805f59f
