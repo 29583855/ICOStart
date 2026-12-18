@@ -1,8 +1,8 @@
     Surface: TPaintBox;
     Wallpaper: TPicture;
     Icons: TStringList;
-    ItemMenu, SettingsMenu, ThemeMenu: TPopupMenu;
-    Page, Hover, TabOffset, DragMode: Integer;
+    ItemMenu, SettingsMenu, ThemeMenu, PowerMenu: TPopupMenu;
+    Page, Hover, TabOffset, PanelGesture: Integer;
     DragOrigin: TPoint;
     DragBounds: TRect;
     WallpaperKey: string;
@@ -13,6 +13,7 @@
     procedure PanelMove(Sender: TObject; Shift: TShiftState; X, Y: Integer);
     procedure PanelUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure LeavePanel(Sender: TObject);
+    procedure FinishSearch(Sender: TObject);
     procedure PanelKey(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure PanelDrop(Sender: TObject; const FileNames: array of string);
     procedure MenuAction(Sender: TObject);

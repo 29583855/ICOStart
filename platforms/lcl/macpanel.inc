@@ -68,10 +68,12 @@ begin
   Search := TEdit.Create(Self);
   Search.Parent := Self;
   Search.AutoSize := False;
-  Search.SetBounds(10, ClientHeight - 31, 144, 26);
+  Search.SetBounds(28, ClientHeight - 31, 128, 25);
   Search.Anchors := [akLeft, akBottom];
   Search.TextHint := '搜索启动项目…';
   Search.OnChange := @RefreshList;
+  Search.Visible := False;
+  Search.OnExit := @FinishSearch;
   ItemMenu := TPopupMenu.Create(Self);
   AddCommand(ItemMenu, '打开', 1, @MenuAction);
   AddCommand(ItemMenu, '编辑显示名称…', 2, @MenuAction);
@@ -80,6 +82,9 @@ begin
   AddCommand(SettingsMenu, '添加项目…', 4, @MenuAction);
   AddCommand(SettingsMenu, '导入配置或备份…', 5, @MenuAction);
   AddCommand(SettingsMenu, '导出备份…', 6, @MenuAction);
+  PowerMenu := TPopupMenu.Create(Self);
+  AddCommand(PowerMenu, '打开节能设置…', 20, @MenuAction);
+  AddCommand(PowerMenu, '退出 ICOStart', 21, @MenuAction);
   ThemeMenu := TPopupMenu.Create(Self);
   for I := Low(ThemeFiles) to High(ThemeFiles) do
     AddCommand(ThemeMenu, ThemeNames[I], 10 + I, @MenuAction);
@@ -202,7 +207,7 @@ end;
 procedure TLauncher.PaintPanel(Sender: TObject);
 const
   TopMarks: array[0..2] of string = ('⚙', '◐', '×');
-  BottomMarks: array[0..3] of string = ('+', '↶', '↓', '↑');
+  BottomMarks: array[0..3] of string = ('+', '⌨', '▦', '⏻');
 var
   C: TCanvas;
   I, X, Y, StartTab, Slots, DotSlots, FirstDot, IconTop, IconLeft: Integer;
@@ -274,6 +279,7 @@ begin
   end;
   X := StartTab + Min(Slots, Categories.Count)*92;
   CenterLabel(C, Rect(X,36,X+24,64), '+');
+  if Folder <> '' then CenterLabel(C, Rect(8,66,100,82), '‹ 上一级');
   Page := EnsureRange(Page, 0, PageCount-1);
   for I := Page*Capacity to Min((Page+1)*Capacity, Entries.Items.Count)-1 do
   begin
@@ -307,6 +313,17 @@ begin
     C.Brush.Style := bsSolid; C.Brush.Color := $936C48; C.Pen.Color := clWhite;
     if I+FirstDot = Page then begin C.Brush.Color := clWhite; C.Ellipse(X-5,Y-5,X+6,Y+6); end
     else C.Ellipse(X-3,Y-3,X+4,Y+4);
+  end;
+  C.Brush.Style := bsClear;
+  C.Pen.Color := $E8DBC9;
+  C.RoundRect(8,ClientHeight-31,158,ClientHeight-6,10,10);
+  C.Ellipse(16,ClientHeight-24,24,ClientHeight-16);
+  C.Line(23,ClientHeight-17,28,ClientHeight-12);
+  if not Search.Visible then
+  begin
+    C.Font.Size := 9;
+    if Search.Text = '' then C.TextOut(33,ClientHeight-26,'搜索启动项目…')
+    else CenterLabel(C, Rect(32, ClientHeight-31,156,ClientHeight-6),Search.Text);
   end;
   C.Font.Size := 15;
   for I := 0 to 3 do
@@ -422,6 +439,8 @@ begin
     4: AddFile(nil);
     5: ImportData(nil);
     6: ExportData(nil);
+    20: OpenURL('x-apple.systempreferences:com.apple.preference.energysaver');
+    21: Close;
     10..13:
       begin
         Draft := Profile.Clone as TJSONObject;
@@ -445,10 +464,10 @@ var
   Draft: TJSONObject;
   Id: TGUID;
 begin
-  DragMode := 0;
+  PanelGesture := 0;
   P := Surface.ClientToScreen(Point(X,Y));
   I := TileAt(X,Y);
-  if Button = mbRight then
+  if (Button = mbRight) or ((Button = mbLeft) and (ssCtrl in Shift)) then
   begin
     Entries.ItemIndex := I;
     Surface.Invalidate;
@@ -456,6 +475,12 @@ begin
     Exit;
   end;
   if Button <> mbLeft then Exit;
+  if (Y >= ClientHeight-31) and (X >= 8) and (X <= 158) then
+  begin
+    Search.Visible := True;
+    Search.SetFocus;
+    Exit;
+  end;
   ActiveControl := nil;
   if Y < 34 then
   begin
@@ -468,7 +493,7 @@ begin
       end;
       Exit;
     end;
-    DragMode := 1;
+    PanelGesture := 1;
   end
   else if Y < 67 then
   begin
@@ -504,15 +529,16 @@ begin
     end;
     Exit;
   end
-  else if (X >= ClientWidth-14) and (Y >= ClientHeight-14) then DragMode := 2
+  else if (Folder <> '') and (Y < 82) and (X < 100) then begin GoUp(nil); Exit; end
+  else if (X >= ClientWidth-14) and (Y >= ClientHeight-14) then PanelGesture := 2
   else if Y >= ClientHeight-35 then
   begin
     if (X >= ClientWidth-136) and (X < ClientWidth-16) then
       case (X-ClientWidth+136) div 30 of
         0: AddFile(nil);
-        1: if Folder <> '' then GoUp(nil);
-        2: ImportData(nil);
-        3: ExportData(nil);
+        1: OpenURL('x-apple.systempreferences:com.apple.preference.keyboard');
+        2: OpenDocument('/System/Applications/Calendar.app');
+        3: PowerMenu.PopUp(P.X,P.Y);
       end;
     Exit;
   end
@@ -529,7 +555,7 @@ begin
     Entries.ItemIndex := I;
     Surface.Invalidate;
     if (I >= 0) and (ssDouble in Shift) then begin ActivateItem(nil); Exit; end;
-    DragMode := 3;
+    PanelGesture := 3;
   end;
   DragOrigin := P;
   DragBounds := BoundsRect;
@@ -543,7 +569,7 @@ var
   I: Integer;
 begin
   P := Surface.ClientToScreen(Point(X,Y));
-  case DragMode of
+  case PanelGesture of
     1: SetBounds(DragBounds.Left+P.X-DragOrigin.X, DragBounds.Top+P.Y-DragOrigin.Y, Width, Height);
     2: SetBounds(Left,Top, Max(Constraints.MinWidth,DragBounds.Right-DragBounds.Left+P.X-DragOrigin.X),
          Max(Constraints.MinHeight,DragBounds.Bottom-DragBounds.Top+P.Y-DragOrigin.Y));
@@ -560,10 +586,10 @@ var
   P: TPoint;
 begin
   P := Surface.ClientToScreen(Point(X,Y));
-  if (DragMode = 3) and (Abs(P.X-DragOrigin.X) > 40) and
+  if (PanelGesture = 3) and (Abs(P.X-DragOrigin.X) > 40) and
      (Abs(P.X-DragOrigin.X) > Abs(P.Y-DragOrigin.Y)) then
     Page := EnsureRange(Page-Sign(P.X-DragOrigin.X),0,PageCount-1);
-  DragMode := 0;
+  PanelGesture := 0;
   Surface.MouseCapture := False;
   Surface.Invalidate;
 end;
@@ -572,6 +598,13 @@ end;
 procedure TLauncher.LeavePanel(Sender: TObject);
 begin
   Hover := -1;
+  Surface.Invalidate;
+end;
+
+// 2026-12-18：离开输入框后恢复透明搜索栏，保留当前输入及筛选结果。
+procedure TLauncher.FinishSearch(Sender: TObject);
+begin
+  Search.Visible := False;
   Surface.Invalidate;
 end;
 
