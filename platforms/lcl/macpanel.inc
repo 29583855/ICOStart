@@ -207,7 +207,7 @@ end;
 procedure TLauncher.PaintPanel(Sender: TObject);
 const
   TopMarks: array[0..2] of string = ('⚙', '◐', '×');
-  BottomMarks: array[0..3] of string = ('+', '⌨', '▦', '⏻');
+  BottomMarks: array[0..3] of string = ('+', '', '', '⏻');
 var
   C: TCanvas;
   I, X, Y, StartTab, Slots, DotSlots, FirstDot, IconTop, IconLeft: Integer;
@@ -329,7 +329,23 @@ begin
   for I := 0 to 3 do
   begin
     X := ClientWidth-136+I*30;
-    CenterLabel(C, Rect(X,ClientHeight-34,X+28,ClientHeight-2), BottomMarks[I]);
+    Y := ClientHeight-18;
+    C.Pen.Color := clWhite;
+    C.Brush.Style := bsClear;
+    case I of
+      1: begin
+        C.RoundRect(X+5,Y-6,X+24,Y+7,3,3);
+        for IconLeft := 0 to 3 do C.Line(X+8+IconLeft*4,Y-2,X+10+IconLeft*4,Y-2);
+        C.Line(X+10,Y+3,X+19,Y+3);
+      end;
+      2: begin
+        C.RoundRect(X+6,Y-7,X+22,Y+8,3,3);
+        C.Line(X+6,Y-2,X+22,Y-2);
+        C.Line(X+10,Y-9,X+10,Y-5);
+        C.Line(X+18,Y-9,X+18,Y-5);
+      end;
+      else CenterLabel(C, Rect(X,ClientHeight-34,X+28,ClientHeight-2), BottomMarks[I]);
+    end;
   end;
   C.Pen.Color := clWhite;
   C.Line(ClientWidth-9,ClientHeight-3,ClientWidth-3,ClientHeight-9);
@@ -661,7 +677,13 @@ begin
     AddMacTarget('/System/Applications/Calendar.app','empty');
     AddMacTarget('/System/Applications/Preview.app','empty');
     AddMacTarget('/System/Applications/Notes.app','empty');
+    Tabs.TabIndex := 1;
+    ChangeCategory(nil);
+    if (Entries.Items.Count <> 4) or (DisplayName(TJSONObject(Entries.Items.Objects[0])) <> '我的计算器') then
+      raise Exception.Create('预览未显示示例应用及其别名');
+    Application.ProcessMessages;
     Surface.Repaint;
+    Application.ProcessMessages;
     Capture := GetFormImage;
     Preview := TPortableNetworkGraphic.Create;
     try
