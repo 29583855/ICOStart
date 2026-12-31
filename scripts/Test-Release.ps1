@@ -5,7 +5,7 @@ param(
 # 2026-11-25：以发布优化选项运行已有相关回归，测试输出与运行包分别存放。
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$tests = @('CategoryMenuSmoke', 'CategoryIconsSmoke', 'EdgeAutoHideSmoke',
+$tests = @('CategoryMenuSmoke', 'CategoryIconsSmoke', 'EdgeAutoHideSmoke', 'WindowMoveSmoke',
     'ItemTreeSmoke', 'FunctionalSmoke', 'BackupAssetsSmoke', 'DomainSmoke',
     'BackupSmoke', 'ProfileStoreSmoke', 'SystemActionsSmoke', 'SystemLinksSmoke',
     'PathsSmoke', 'CngCryptoSmoke', 'PortableCoreSmoke', 'RestorePointSmoke')

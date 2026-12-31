@@ -68,6 +68,8 @@ type
     FEdgeAnimationSerial: Cardinal;
     FEdgeRevealing: Boolean;
     FInSizeMove: Boolean;
+    FMoveStartBounds: TRect;
+    FWindowMoving: Boolean;
     FDockedWorkArea: TRect;
     FSearchTimer: TTimer;
     FTrayIcon: TTrayIcon;
@@ -255,6 +257,7 @@ type
     function PageCount: Integer;
     function PageItemIndex(const Slot: Integer): Integer;
     procedure WMMoving(var Message: TWMMoving); message WM_MOVING;
+    procedure WMNCLButtonDown(var Message: TWMNCLButtonDown); message WM_NCLBUTTONDOWN;
     procedure WMEnterSizeMove(var Message: TMessage); message WM_ENTERSIZEMOVE;
     procedure WMExitSizeMove(var Message: TMessage); message WM_EXITSIZEMOVE;
     procedure WMHotKey(var Message: TMessage); message WM_HOTKEY;
@@ -283,6 +286,7 @@ implementation
 
 const
   SnapDistance = 16;
+  DockTolerance = 2;
   RevealPixels = 4;
   ShowHotkeyId = 1001;
   PartNone = 0;
@@ -5035,7 +5039,7 @@ begin
     FHideTimer.Enabled := False;
     Exit;
   end;
-  if (DetectDockEdge(BoundsRect, WorkArea, Scaled(SnapDistance)) <> EdgeNone) and
+  if (DetectDockEdge(BoundsRect, WorkArea, Scaled(DockTolerance)) <> EdgeNone) and
     not FHideTimer.Enabled then
   begin
     FHideTimer.Interval := 500;
@@ -5065,7 +5069,7 @@ begin
     (GetCapture <> 0) or (GetAsyncKeyState(VK_LBUTTON) < 0) or
     (GetAsyncKeyState(VK_RBUTTON) < 0) then Exit;
   FDockedWorkArea := WorkArea;
-  FHiddenEdge := DetectDockEdge(BoundsRect, FDockedWorkArea, Scaled(SnapDistance));
+  FHiddenEdge := DetectDockEdge(BoundsRect, FDockedWorkArea, Scaled(DockTolerance));
   FIsHiddenAtEdge := FHiddenEdge <> EdgeNone;
   if not FIsHiddenAtEdge then Exit;
   FExpandedBounds := BoundsRect;
@@ -5073,39 +5077,48 @@ begin
     FHiddenEdge, Scaled(RevealPixels)), False);
 end;
 
-// 2026-11-14：四边吸附距离按DPI缩放，与收缩触发范围一致。
-procedure TMainForm.WMMoving(var Message: TWMMoving);
-var
-  Area: TRect;
+// 2026-12-18：在系统确定拖动锚点前完成展开，避免边缘动画与鼠标同时移动窗体。
+procedure TMainForm.WMNCLButtonDown(var Message: TWMNCLButtonDown);
 begin
+  if FIsHiddenAtEdge and (Message.HitTest = HTCAPTION) then StopEdgeAnimation;
   inherited;
-  Area := WorkArea;
-  if Abs(Message.DragRect^.Right - Area.Right) <= Scaled(SnapDistance) then
-    OffsetRect(Message.DragRect^, Area.Right - Message.DragRect^.Right, 0)
-  else if Abs(Message.DragRect^.Left - Area.Left) <= Scaled(SnapDistance) then
-    OffsetRect(Message.DragRect^, Area.Left - Message.DragRect^.Left, 0);
-  if Abs(Message.DragRect^.Bottom - Area.Bottom) <= Scaled(SnapDistance) then
-    OffsetRect(Message.DragRect^, 0, Area.Bottom - Message.DragRect^.Bottom)
-  else if Abs(Message.DragRect^.Top - Area.Top) <= Scaled(SnapDistance) then
-    OffsetRect(Message.DragRect^, 0, Area.Top - Message.DragRect^.Top);
 end;
 
-// 2026-11-14：系统移动/缩放开始前归位并暂停隐藏，避免边拉伸边被收起。
+// 2026-12-18：只标记真实移动，拖动期间不改系统给出的矩形，避免窗口被反复拉回。
+procedure TMainForm.WMMoving(var Message: TWMMoving);
+begin
+  if FInSizeMove then FWindowMoving := True;
+  inherited;
+end;
+
+// 2026-12-18：先暂停隐藏，再以完整展开位置记录拖动起点，包括启动时已贴边的情况。
 procedure TMainForm.WMEnterSizeMove(var Message: TMessage);
 begin
-  StopEdgeAnimation;
   FInSizeMove := True;
+  StopEdgeAnimation;
+  FMoveStartBounds := BoundsRect;
+  FWindowMoving := False;
   inherited;
 end;
 
-// 2026-11-14：移动/缩放结束保存实际展开尺寸，贴边时重新启动延迟收起。
+// 2026-12-18：松手时按落点显示器吸附一次，缩放不吸附；保存最终位置后再恢复自动隐藏。
 procedure TMainForm.WMExitSizeMove(var Message: TMessage);
+var
+  Target: TPoint;
 begin
   inherited;
+  if FWindowMoving then
+  begin
+    FWindowMoving := False;
+    Target := SnapAfterMove(FMoveStartBounds, BoundsRect, WorkArea,
+      Scaled(SnapDistance), Scaled(DockTolerance));
+    if (Target.X <> Left) or (Target.Y <> Top) then
+      SetBounds(Target.X, Target.Y, Width, Height);
+  end;
   FInSizeMove := False;
   SaveProfile;
   if not FProfile.AutoHide or FIsHiddenAtEdge then Exit;
-  if DetectDockEdge(BoundsRect, WorkArea, Scaled(SnapDistance)) <> EdgeNone then
+  if DetectDockEdge(BoundsRect, WorkArea, Scaled(DockTolerance)) <> EdgeNone then
   begin
     FHideTimer.Enabled := False;
     FHideTimer.Interval := 350;
@@ -5113,6 +5126,7 @@ begin
   end;
 end;
 
+// 2026-12-18：标题拖动区域随 DPI 缩放，保留四周拉伸和按钮原有命中优先级。
 procedure TMainForm.WMNCHitTest(var Message: TWMNCHitTest);
 var
   PointValue: TPoint;
@@ -5138,7 +5152,7 @@ begin
     Message.Result := HTTOP
   else if PointValue.Y >= HeightValue - ResizeMargin then
     Message.Result := HTBOTTOM
-  else if (PointValue.Y < TitleDragHeight) and (PartAt(PointValue) = PartNone) then
+  else if (PointValue.Y < Scaled(TitleDragHeight)) and (PartAt(PointValue) = PartNone) then
     Message.Result := HTCAPTION
   else
     Message.Result := HTCLIENT;

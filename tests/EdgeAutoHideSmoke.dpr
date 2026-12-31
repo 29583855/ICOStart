@@ -48,6 +48,52 @@ begin
   Check((Reveal.Left = Area.Left) and (Reveal.Right = -1700), 'Clip reveal to monitor');
 end;
 
+// 2026-12-18：覆盖四边短距离脱离、反向吸附、沿边微调、取消和高 DPI 邻屏。
+procedure CheckManualMove;
+var
+  Area, Docked, Detached: TRect;
+  P: TPoint;
+  Edge: TAutoHideEdge;
+begin
+  Area := Rect(-1920, -120, 0, 960);
+  for Edge := EdgeLeft to EdgeBottom do
+  begin
+    case Edge of
+      EdgeLeft: Docked := Rect(-1920, 100, -1440, 600);
+      EdgeTop: Docked := Rect(-1500, -120, -1020, 380);
+      EdgeRight: Docked := Rect(-480, 100, 0, 600);
+    else
+      Docked := Rect(-1500, 460, -1020, 960);
+    end;
+    Detached := Docked;
+    case Edge of
+      EdgeLeft: OffsetRect(Detached, 6, 0);
+      EdgeTop: OffsetRect(Detached, 0, 6);
+      EdgeRight: OffsetRect(Detached, -6, 0);
+      EdgeBottom: OffsetRect(Detached, 0, -6);
+    end;
+    P := SnapAfterMove(Docked, Detached, Area, 16, 2);
+    Check((P.X = Detached.Left) and (P.Y = Detached.Top), 'Short pull must detach');
+    Check(DetectDockEdge(Detached, Area, 2) = EdgeNone, 'Detached must stay visible');
+    P := SnapAfterMove(Rect(-1000, 100, -520, 600), Detached, Area, 16, 2);
+    Check((P.X = Docked.Left) and (P.Y = Docked.Top), 'Approach must dock');
+  end;
+  Docked := Rect(-1920, -120, -1440, 380);
+  P := SnapAfterMove(Docked, Rect(-1910, -118, -1430, 382), Area, 16, 2);
+  Check((P.X = -1910) and (P.Y = -120), 'Independent corner axes');
+  P := SnapAfterMove(Docked, Rect(-1915, -115, -1435, 385), Area, 32, 4);
+  Check((P.X = -1915) and (P.Y = -115), '200 percent DPI detach');
+  Detached := Rect(-1913, 100, -1433, 600);
+  P := SnapAfterMove(Detached, Detached, Area, 16, 2);
+  Check(P.X = -1913, 'Cancelled move');
+  P := SnapAfterMove(Detached, Rect(-1913, 180, -1433, 680), Area, 16, 2);
+  Check(P.X = -1913, 'Parallel move preserves gap');
+  P := SnapAfterMove(Detached, Rect(-1926, 180, -1446, 680), Area, 16, 2);
+  Check(P.X = -1920, 'Small overshoot');
+  P := SnapAfterMove(Detached, Rect(17, 100, 497, 600), Rect(0, 0, 1920, 1080), 16, 2);
+  Check(P.X = 17, 'Outside snap zone');
+end;
+
 // 2026-11-14：验证动画起止、单调中间帧、掉帧终点、64位时钟及中途反向无跳变。
 procedure CheckAnimation;
 var
@@ -85,8 +131,9 @@ end;
 begin
   try
     CheckGeometry;
+    CheckManualMove;
     CheckAnimation;
-    Writeln('PASS EdgeAutoHideSmoke: four edges, negative coordinates, reveal and animation');
+    Writeln('PASS EdgeAutoHideSmoke: four edges, manual drag, docking, DPI, reveal and animation');
   except
     on E: Exception do
     begin

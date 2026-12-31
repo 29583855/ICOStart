@@ -21,12 +21,38 @@ type
 
 function DetectDockEdge(const Bounds, WorkArea: TRect;
   const SnapDistance: Integer): TAutoHideEdge;
+function SnapAfterMove(const Initial, FinalBounds, WorkArea: TRect;
+  const SnapDistance, DockTolerance: Integer): TPoint;
 function HiddenEdgePosition(const Bounds, WorkArea: TRect;
   const Edge: TAutoHideEdge; const VisiblePixels: Integer): TPoint;
 function EdgeRevealArea(const Bounds, WorkArea: TRect;
   const Edge: TAutoHideEdge; const Depth: Integer): TRect;
 
 implementation
+
+// 2026-12-18：只在松手时吸附靠近的边；从原边向内拖开时保留用户留下的间距。
+function SnapAfterMove(const Initial, FinalBounds, WorkArea: TRect;
+  const SnapDistance, DockTolerance: Integer): TPoint;
+
+  // 2026-12-18：正值表示屏内间距，负值表示越界；允许沿边移动时有轻微抖动。
+  function ShouldSnap(const StartGap, EndGap: Integer): Boolean;
+  begin
+    Result := (Abs(EndGap) <= SnapDistance) and
+      ((EndGap <= DockTolerance) or (EndGap < StartGap));
+  end;
+
+begin
+  Result := FinalBounds.TopLeft;
+  if (Initial.Left = FinalBounds.Left) and (Initial.Top = FinalBounds.Top) then Exit;
+  if ShouldSnap(Initial.Left - WorkArea.Left, FinalBounds.Left - WorkArea.Left) then
+    Result.X := WorkArea.Left
+  else if ShouldSnap(WorkArea.Right - Initial.Right, WorkArea.Right - FinalBounds.Right) then
+    Result.X := WorkArea.Right - FinalBounds.Width;
+  if ShouldSnap(Initial.Top - WorkArea.Top, FinalBounds.Top - WorkArea.Top) then
+    Result.Y := WorkArea.Top
+  else if ShouldSnap(WorkArea.Bottom - Initial.Bottom, WorkArea.Bottom - FinalBounds.Bottom) then
+    Result.Y := WorkArea.Bottom - FinalBounds.Height;
+end;
 
 // 2026-11-14：选择吸附距离最近的工作区边缘，支持负坐标显示器和四个方向。
 function DetectDockEdge(const Bounds, WorkArea: TRect;
